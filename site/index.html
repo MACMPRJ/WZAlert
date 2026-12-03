@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14161a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Alertas">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Alertas de trânsito</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #fff; --txt: #1b1d21; --sub: #6b7079; --linha: #e4e6ea;
+    --acento: #1f6feb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14161a; --card: #1e2127; --txt: #eceef1; --sub: #9aa0aa; --linha: #2c3038; --acento: #4c8dff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.4 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--txt); padding-bottom: env(safe-area-inset-bottom); }
+  header { position: sticky; top: 0; z-index: 5; background: var(--bg);
+           padding: calc(12px + env(safe-area-inset-top)) 16px 10px; border-bottom: 1px solid var(--linha); }
+  h1 { font-size: 20px; margin: 0; }
+  #status { font-size: 13px; color: var(--sub); margin-top: 2px; }
+  #status.velho { color: #d9822b; }
+  #busca { width: 100%; margin-top: 10px; padding: 10px 12px; font-size: 16px; border-radius: 10px;
+           border: 1px solid var(--linha); background: var(--card); color: var(--txt); }
+  main { padding: 12px 12px 40px; max-width: 720px; margin: 0 auto; }
+  details { background: var(--card); border-radius: 14px; margin-bottom: 10px; overflow: hidden;
+            border: 1px solid var(--linha); }
+  summary { list-style: none; cursor: pointer; padding: 14px 16px; display: flex; align-items: center;
+            gap: 10px; font-weight: 600; font-size: 17px; }
+  summary::-webkit-details-marker { display: none; }
+  summary .ico { font-size: 20px; width: 26px; text-align: center; }
+  summary .qtd { margin-left: auto; background: var(--linha); border-radius: 999px; padding: 2px 10px;
+                 font-size: 14px; font-weight: 600; }
+  summary::after { content: "›"; color: var(--sub); font-size: 22px; transition: transform .15s; }
+  details[open] summary::after { transform: rotate(90deg); }
+  ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--linha); }
+  li { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--linha); }
+  li:last-child { border-bottom: 0; }
+  .info { flex: 1; min-width: 0; }
+  .end { font-weight: 500; }
+  .meta { font-size: 13px; color: var(--sub); }
+  .acoes a { display: inline-block; padding: 7px 10px; border-radius: 8px; font-size: 13px; font-weight: 600;
+             color: var(--acento); text-decoration: none; border: 1px solid var(--linha); white-space: nowrap; }
+  .vazio, .erro { text-align: center; color: var(--sub); padding: 40px 16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="titulo">Alertas de trânsito</h1>
+  <div id="status">Carregando…</div>
+  <input id="busca" type="search" placeholder="Filtrar por rua ou bairro" autocomplete="off">
+</header>
+<main id="lista"></main>
+
+<script>
+const ICONES = {
+  "Trânsito": "🚗", "Acidentes": "💥", "Buraco na via": "🕳️", "Alagamento": "🌊",
+  "Via interditada": "⛔", "Semáforo com defeito": "🚦", "Obras": "🚧", "Veículo parado": "🚙",
+  "Objeto na pista": "📦", "Faixa interditada": "🚫", "Animal na pista": "🐾",
+  "Polícia": "👮", "Outros perigos": "⚠️"
+};
+let dados = null;
+const abertas = new Set(["Trânsito", "Acidentes", "Buraco na via"]);
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+function tempo(min) {
+  if (min == null) return "";
+  if (min < 1) return "agora";
+  if (min < 60) return `há ${min} min`;
+  const h = Math.floor(min / 60);
+  return h < 24 ? `há ${h} h` : `há ${Math.floor(h / 24)} d`;
+}
+
+function atualizarStatus() {
+  if (!dados) return;
+  const quando = new Date(dados.atualizado_em);
+  const min = Math.round((Date.now() - quando) / 60000);
+  const el = document.getElementById("status");
+  el.textContent = `${dados.total} avisos · atualizado ${min < 1 ? "agora" : `há ${min} min`}`;
+  el.className = min > 40 ? "velho" : "";
+  if (min > 40) el.textContent += " (dados antigos)";
+}
+
+function render() {
+  const main = document.getElementById("lista");
+  const filtro = document.getElementById("busca").value.trim().toLowerCase();
+  if (!dados.categorias.length) {
+    main.innerHTML = '<div class="vazio">Nenhum aviso ativo na região agora. 🎉</div>';
+    return;
+  }
+  let html = "";
+  for (const cat of dados.categorias) {
+    const itens = cat.itens.filter(it => !filtro ||
+      `${it.endereco} ${it.bairro ?? ""} ${it.cidade ?? ""}`.toLowerCase().includes(filtro));
+    if (!itens.length) continue;
+    const aberto = filtro || abertas.has(cat.nome) ? " open" : "";
+    html += `<details data-cat="${esc(cat.nome)}"${aberto}><summary>
+      <span class="ico">${ICONES[cat.nome] ?? "⚠️"}</span>${esc(cat.nome)}
+      <span class="qtd">${itens.length}</span></summary><ul>`;
+    for (const it of itens) {
+      const meta = [it.bairro, it.detalhe, tempo(it.minutos_atras),
+                    it.confirmacoes ? `👍 ${it.confirmacoes}` : null].filter(Boolean).join(" · ");
+      html += `<li><div class="info"><div class="end">${esc(it.endereco)}</div>
+        <div class="meta">${esc(meta)}</div></div>
+        <div class="acoes"><a href="https://www.google.com/maps/search/?api=1&query=${it.lat},${it.lon}"
+          target="_blank" rel="noopener">Mapa</a></div></li>`;
+    }
+    html += "</ul></details>";
+  }
+  main.innerHTML = html || '<div class="vazio">Nada encontrado com esse filtro.</div>';
+  main.querySelectorAll("details").forEach(d => d.addEventListener("toggle", () => {
+    if (filtro) return;
+    d.open ? abertas.add(d.dataset.cat) : abertas.delete(d.dataset.cat);
+  }));
+}
+
+async function carregar() {
+  try {
+    const r = await fetch(`alertas.json?t=${Date.now()}`, { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    dados = await r.json();
+    if (dados.regiao) document.getElementById("titulo").textContent = `Alertas · ${dados.regiao}`;
+    atualizarStatus();
+    render();
+  } catch (e) {
+    if (!dados) document.getElementById("lista").innerHTML =
+      '<div class="erro">Não consegui carregar os avisos. Puxe para atualizar.</div>';
+  }
+}
+
+document.getElementById("busca").addEventListener("input", () => dados && render());
+document.addEventListener("visibilitychange", () => { if (!document.hidden) carregar(); });
+setInterval(carregar, 2 * 60 * 1000);
+setInterval(atualizarStatus, 30 * 1000);
+carregar();
+</script>
+</body>
+</html>
