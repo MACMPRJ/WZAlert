@@ -11,10 +11,10 @@
 <style>
   :root {
     --bg: #f4f5f7; --card: #fff; --txt: #1b1d21; --sub: #6b7079; --linha: #e4e6ea;
-    --acento: #1f6feb;
+    --acento: #1f6feb; --ok: #1a7f37;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #14161a; --card: #1e2127; --txt: #eceef1; --sub: #9aa0aa; --linha: #2c3038; --acento: #4c8dff; }
+    :root { --bg: #14161a; --card: #1e2127; --txt: #eceef1; --sub: #9aa0aa; --linha: #2c3038; --acento: #4c8dff; --ok: #3fb950; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; font: 16px/1.4 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
@@ -22,11 +22,20 @@
   header { position: sticky; top: 0; z-index: 5; background: var(--bg);
            padding: calc(12px + env(safe-area-inset-top)) 16px 10px; border-bottom: 1px solid var(--linha); }
   h1 { font-size: 20px; margin: 0; }
-  #status { font-size: 13px; color: var(--sub); margin-top: 2px; }
-  #status.velho { color: #d9822b; }
   #busca { width: 100%; margin-top: 10px; padding: 10px 12px; font-size: 16px; border-radius: 10px;
            border: 1px solid var(--linha); background: var(--card); color: var(--txt); }
   main { padding: 12px 12px 40px; max-width: 720px; margin: 0 auto; }
+
+  .bloco { margin-bottom: 22px; }
+  .bloco-topo { display: flex; align-items: center; gap: 10px; padding: 4px 4px 10px; }
+  .bloco-topo h2 { font-size: 19px; margin: 0; }
+  .bloco-topo .status { font-size: 13px; color: var(--sub); }
+  .bloco-topo .status.velho { color: #d9822b; }
+  .bloco-topo .txt { flex: 1; min-width: 0; }
+  .btn { border: 0; border-radius: 10px; padding: 9px 14px; font-size: 15px; font-weight: 600;
+         background: var(--acento); color: #fff; cursor: pointer; white-space: nowrap; }
+  .btn.sec { background: var(--linha); color: var(--txt); }
+
   details { background: var(--card); border-radius: 14px; margin-bottom: 10px; overflow: hidden;
             border: 1px solid var(--linha); }
   summary { list-style: none; cursor: pointer; padding: 14px 16px; display: flex; align-items: center;
@@ -45,26 +54,94 @@
   .meta { font-size: 13px; color: var(--sub); }
   .acoes a { display: inline-block; padding: 7px 10px; border-radius: 8px; font-size: 13px; font-weight: 600;
              color: var(--acento); text-decoration: none; border: 1px solid var(--linha); white-space: nowrap; }
-  .vazio, .erro { text-align: center; color: var(--sub); padding: 40px 16px; }
+  .vazio, .erro { text-align: center; color: var(--sub); padding: 22px 16px; background: var(--card);
+                  border: 1px dashed var(--linha); border-radius: 14px; }
+
+  /* Formulário de report */
+  dialog { border: 0; padding: 0; width: min(520px, 100vw); max-width: 100vw; background: transparent; }
+  dialog::backdrop { background: rgba(0,0,0,.5); }
+  .folha { background: var(--card); color: var(--txt); border-radius: 18px; padding: 18px 16px 16px;
+           margin: 0 8px; border: 1px solid var(--linha); }
+  .folha h3 { margin: 0 0 12px; font-size: 18px; }
+  .folha label { display: block; font-size: 14px; font-weight: 600; margin: 12px 0 6px; }
+  .folha select, .folha input, .folha textarea {
+    width: 100%; padding: 11px 12px; font-size: 16px; border-radius: 10px; border: 1px solid var(--linha);
+    background: var(--bg); color: var(--txt); font-family: inherit; }
+  .folha textarea { resize: vertical; min-height: 64px; }
+  .folha .linha-btn { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
+  .folha .aviso { font-size: 13px; color: var(--sub); margin-top: 10px; }
+  .toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+           background: var(--ok); color: #fff; padding: 10px 16px; border-radius: 10px; font-weight: 600;
+           box-shadow: 0 4px 14px rgba(0,0,0,.25); display: none; z-index: 20; max-width: 90vw; text-align: center; }
 </style>
 </head>
 <body>
 <header>
   <h1 id="titulo">Alertas de trânsito</h1>
-  <div id="status">Carregando…</div>
   <input id="busca" type="search" placeholder="Filtrar por rua ou bairro" autocomplete="off">
 </header>
-<main id="lista"></main>
+
+<main>
+  <section class="bloco">
+    <div class="bloco-topo">
+      <div class="txt"><h2>📡 Reports do Waze</h2><div class="status" id="status-waze">Carregando…</div></div>
+    </div>
+    <div id="lista-waze"></div>
+  </section>
+
+  <section class="bloco">
+    <div class="bloco-topo">
+      <div class="txt"><h2>🙋 Reports dos usuários</h2><div class="status" id="status-usuarios">ativos agora</div></div>
+      <button class="btn" id="abrir-report">+ Reportar</button>
+    </div>
+    <div id="lista-usuarios"></div>
+  </section>
+</main>
+
+<dialog id="dlg">
+  <form class="folha" id="form-report" method="dialog">
+    <h3>Novo report</h3>
+    <label for="f-tipo">Tipo</label>
+    <select id="f-tipo" required>
+      <option>Trânsito</option>
+      <option>Polícia</option>
+      <option>Acidente</option>
+      <option>Buraco na via</option>
+      <option>Alagamento</option>
+      <option>Via interditada</option>
+      <option>Outros</option>
+    </select>
+    <label for="f-end">Endereço</label>
+    <input id="f-end" required placeholder="Ex.: Rua Santa Rita, 300" autocomplete="street-address">
+    <label for="f-obs">Observação (opcional)</label>
+    <textarea id="f-obs" placeholder="Ex.: buraco grande na faixa da direita"></textarea>
+    <div class="linha-btn">
+      <button type="button" class="btn sec" id="cancelar">Cancelar</button>
+      <button type="submit" class="btn" id="enviar">Enviar</button>
+    </div>
+    <div class="aviso">Aparece na lista em até ~15 minutos. Trânsito, polícia e acidente somem em 3 h; buraco, alagamento e interdição em 48 h.</div>
+  </form>
+</dialog>
+<div class="toast" id="toast"></div>
 
 <script>
+// Formulário do Google que recebe os reports (preenchido na configuração)
+const FORM = {
+  action: "https://docs.google.com/forms/d/e/1FAIpQLSdQI0n9pD-BQCTAAKTxw33KAm7HrViz1JXONgnS0nrg273aug/formResponse",
+  tipo: "entry.789228631",
+  endereco: "entry.815929417",
+  obs: "entry.589356224"
+};
+
 const ICONES = {
-  "Trânsito": "🚗", "Acidentes": "💥", "Buraco na via": "🕳️", "Alagamento": "🌊",
+  "Trânsito": "🚗", "Acidentes": "💥", "Acidente": "💥", "Buraco na via": "🕳️", "Alagamento": "🌊",
   "Via interditada": "⛔", "Semáforo com defeito": "🚦", "Obras": "🚧", "Veículo parado": "🚙",
   "Objeto na pista": "📦", "Faixa interditada": "🚫", "Animal na pista": "🐾",
-  "Polícia": "👮", "Outros perigos": "⚠️"
+  "Polícia": "👮", "Outros perigos": "⚠️", "Outros": "📝"
 };
 let dados = null;
-const abertas = new Set(["Trânsito", "Acidentes", "Buraco na via"]);
+const abertas = new Set(["waze|Trânsito", "waze|Polícia", "usuarios|Trânsito", "usuarios|Polícia",
+                         "usuarios|Buraco na via", "usuarios|Acidentes", "usuarios|Alagamento"]);
 
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -78,48 +155,64 @@ function tempo(min) {
   return h < 24 ? `há ${h} h` : `há ${Math.floor(h / 24)} d`;
 }
 
+// minutos_atras vem calculado na hora em que a página foi gerada; soma o tempo desde então
+function idade(it) {
+  if (it.minutos_atras == null) return null;
+  const extra = dados?.gerado_em ? Math.max(0, Math.round((Date.now() - new Date(dados.gerado_em)) / 60000)) : 0;
+  return it.minutos_atras + extra;
+}
+
 function atualizarStatus() {
   if (!dados) return;
   const quando = new Date(dados.atualizado_em);
   const min = Math.round((Date.now() - quando) / 60000);
-  const el = document.getElementById("status");
+  const el = document.getElementById("status-waze");
   const hora = quando.toLocaleString("pt-BR", { hour: "2-digit", minute: "2-digit",
     day: min > 720 ? "2-digit" : undefined, month: min > 720 ? "2-digit" : undefined });
-  el.textContent = `${dados.total} avisos · coletados às ${hora} (${tempo(min)})`;
-  el.className = min > 480 ? "velho" : "";
+  el.textContent = `${dados.waze?.total ?? 0} avisos · coletados às ${hora} (${tempo(min)})`;
+  el.className = "status" + (min > 480 ? " velho" : "");
+  document.getElementById("status-usuarios").textContent =
+    `${dados.usuarios?.total ?? 0} reports · ativos agora`;
 }
 
-function render() {
-  const main = document.getElementById("lista");
+function linkMapa(it) {
+  const q = (it.lat != null && it.lon != null) ? `${it.lat},${it.lon}` : encodeURIComponent(it.busca || it.endereco);
+  return `https://www.google.com/maps/search/?api=1&query=${q}`;
+}
+
+function renderLista(chave, grupo, vazio) {
+  const alvo = document.getElementById(`lista-${chave}`);
   const filtro = document.getElementById("busca").value.trim().toLowerCase();
-  if (!dados.categorias.length) {
-    main.innerHTML = '<div class="vazio">Nenhum aviso ativo na região agora. 🎉</div>';
-    return;
-  }
+  const cats = grupo?.categorias ?? [];
   let html = "";
-  for (const cat of dados.categorias) {
+  for (const cat of cats) {
     const itens = cat.itens.filter(it => !filtro ||
-      `${it.endereco} ${it.bairro ?? ""} ${it.cidade ?? ""}`.toLowerCase().includes(filtro));
+      `${it.endereco} ${it.bairro ?? ""} ${it.cidade ?? ""} ${it.detalhe ?? ""}`.toLowerCase().includes(filtro));
     if (!itens.length) continue;
-    const aberto = filtro || abertas.has(cat.nome) ? " open" : "";
-    html += `<details data-cat="${esc(cat.nome)}"${aberto}><summary>
+    const id = `${chave}|${cat.nome}`;
+    const aberto = filtro || abertas.has(id) ? " open" : "";
+    html += `<details data-id="${esc(id)}"${aberto}><summary>
       <span class="ico">${ICONES[cat.nome] ?? "⚠️"}</span>${esc(cat.nome)}
       <span class="qtd">${itens.length}</span></summary><ul>`;
     for (const it of itens) {
-      const meta = [it.bairro, it.detalhe, tempo(it.minutos_atras),
+      const meta = [it.bairro, it.detalhe, tempo(idade(it)),
                     it.confirmacoes ? `👍 ${it.confirmacoes}` : null].filter(Boolean).join(" · ");
       html += `<li><div class="info"><div class="end">${esc(it.endereco)}</div>
         <div class="meta">${esc(meta)}</div></div>
-        <div class="acoes"><a href="https://www.google.com/maps/search/?api=1&query=${it.lat},${it.lon}"
-          target="_blank" rel="noopener">Mapa</a></div></li>`;
+        <div class="acoes"><a href="${linkMapa(it)}" target="_blank" rel="noopener">Mapa</a></div></li>`;
     }
     html += "</ul></details>";
   }
-  main.innerHTML = html || '<div class="vazio">Nada encontrado com esse filtro.</div>';
-  main.querySelectorAll("details").forEach(d => d.addEventListener("toggle", () => {
+  alvo.innerHTML = html || `<div class="vazio">${filtro ? "Nada encontrado com esse filtro." : vazio}</div>`;
+  alvo.querySelectorAll("details").forEach(d => d.addEventListener("toggle", () => {
     if (filtro) return;
-    d.open ? abertas.add(d.dataset.cat) : abertas.delete(d.dataset.cat);
+    d.open ? abertas.add(d.dataset.id) : abertas.delete(d.dataset.id);
   }));
+}
+
+function render() {
+  renderLista("waze", dados.waze, "Nenhum aviso de trânsito ou polícia na última coleta. 🎉");
+  renderLista("usuarios", dados.usuarios, "Nenhum report ativo. Toque em “+ Reportar” para adicionar.");
 }
 
 async function carregar() {
@@ -131,15 +224,48 @@ async function carregar() {
     atualizarStatus();
     render();
   } catch (e) {
-    if (!dados) document.getElementById("lista").innerHTML =
+    if (!dados) document.getElementById("lista-waze").innerHTML =
       '<div class="erro">Não consegui carregar os avisos. Puxe para atualizar.</div>';
   }
 }
 
+// ---------- Envio de report ----------
+const dlg = document.getElementById("dlg");
+const toast = msg => { const t = document.getElementById("toast"); t.textContent = msg; t.style.display = "block";
+                       setTimeout(() => t.style.display = "none", 4000); };
+
+document.getElementById("abrir-report").addEventListener("click", () => {
+  if (!FORM.action) { toast("Reports ainda não configurados."); return; }
+  document.getElementById("form-report").reset();
+  dlg.showModal();
+});
+document.getElementById("cancelar").addEventListener("click", () => dlg.close());
+
+document.getElementById("form-report").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const end = document.getElementById("f-end").value.trim();
+  if (!end) return;
+  const corpo = new URLSearchParams();
+  corpo.append(FORM.tipo, document.getElementById("f-tipo").value);
+  corpo.append(FORM.endereco, end);
+  corpo.append(FORM.obs, document.getElementById("f-obs").value.trim());
+  const btn = document.getElementById("enviar");
+  btn.disabled = true; btn.textContent = "Enviando…";
+  try {
+    await fetch(FORM.action, { method: "POST", mode: "no-cors", body: corpo });
+    dlg.close();
+    toast("Report enviado! Aparece na lista em até ~15 min.");
+  } catch (e) {
+    toast("Não consegui enviar. Verifique a internet e tente de novo.");
+  } finally {
+    btn.disabled = false; btn.textContent = "Enviar";
+  }
+});
+
 document.getElementById("busca").addEventListener("input", () => dados && render());
 document.addEventListener("visibilitychange", () => { if (!document.hidden) carregar(); });
 setInterval(carregar, 2 * 60 * 1000);
-setInterval(atualizarStatus, 30 * 1000);
+setInterval(() => { if (dados) { atualizarStatus(); render(); } }, 60 * 1000);
 carregar();
 </script>
 </body>
