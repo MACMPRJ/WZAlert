@@ -1,9 +1,12 @@
-name: Atualizar alertas
+name: Publicar página
 
+# Os dados (Waze e reports) agora vêm do script do Google.
+# O GitHub só publica a página quando algum arquivo de site/ muda.
 on:
-  schedule:
-    - cron: "*/15 * * * *"   # a cada 15 min lê o último resultado do Apify (não gasta crédito)
-  workflow_dispatch:          # permite rodar manualmente pela aba Actions
+  push:
+    branches: [main]
+    paths: ["site/**"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -11,42 +14,20 @@ permissions:
   id-token: write
 
 concurrency:
-  group: alertas
+  group: pages
   cancel-in-progress: false
 
 jobs:
-  atualizar:
+  publicar:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-
-      - run: pip install requests
-
-      # Guarda os endereços já convertidos entre uma execução e outra
-      - uses: actions/cache@v6
-        with:
-          path: cache
-          key: enderecos-${{ github.run_id }}
-          restore-keys: enderecos-
-
-      - name: Coletar alertas
-        run: python coletar.py
-        env:
-          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
-          USUARIOS_CSV_URL: ${{ secrets.USUARIOS_CSV_URL }}
-
       - uses: actions/configure-pages@v6
-
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
-
       - id: deploy
         uses: actions/deploy-pages@v5
