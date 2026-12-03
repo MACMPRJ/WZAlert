@@ -68,6 +68,14 @@
     width: 100%; padding: 11px 12px; font-size: 16px; border-radius: 10px; border: 1px solid var(--linha);
     background: var(--bg); color: var(--txt); font-family: inherit; }
   .folha textarea { resize: vertical; min-height: 64px; }
+  .campo-end { position: relative; }
+  .sugestoes { list-style: none; margin: 4px 0 0; padding: 0; border: 1px solid var(--linha); border-radius: 10px;
+               background: var(--bg); max-height: 220px; overflow-y: auto; display: none; }
+  .sugestoes li { padding: 10px 12px; border-bottom: 1px solid var(--linha); cursor: pointer; display: block; }
+  .sugestoes li:last-child { border-bottom: 0; }
+  .sugestoes li:active, .sugestoes li:hover { background: var(--card); }
+  .sugestoes .s-rua { font-weight: 600; }
+  .sugestoes .s-bairro { font-size: 13px; color: var(--sub); }
   .folha .linha-btn { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
   .folha .aviso { font-size: 13px; color: var(--sub); margin-top: 10px; }
   .toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%);
@@ -112,14 +120,17 @@
       <option>Outros</option>
     </select>
     <label for="f-end">Endereço</label>
-    <input id="f-end" required placeholder="Ex.: Rua Santa Rita, 300" autocomplete="street-address">
+    <div class="campo-end">
+      <input id="f-end" required placeholder="Comece a digitar a rua…" autocomplete="off">
+      <ul class="sugestoes" id="sugestoes"></ul>
+    </div>
     <label for="f-obs">Observação (opcional)</label>
     <textarea id="f-obs" placeholder="Ex.: buraco grande na faixa da direita"></textarea>
     <div class="linha-btn">
       <button type="button" class="btn sec" id="cancelar">Cancelar</button>
       <button type="submit" class="btn" id="enviar">Enviar</button>
     </div>
-    <div class="aviso">Aparece na lista em até ~15 minutos. Trânsito, polícia e acidente somem em 3 h; buraco, alagamento e interdição em 48 h.</div>
+    <div class="aviso">Aparece na lista na hora. Trânsito, polícia e acidente somem em 3 h; buraco, alagamento e interdição em 48 h.</div>
   </form>
 </dialog>
 <div class="toast" id="toast"></div>
@@ -130,8 +141,15 @@ const FORM = {
   action: "https://docs.google.com/forms/d/e/1FAIpQLSdQI0n9pD-BQCTAAKTxw33KAm7HrViz1JXONgnS0nrg273aug/formResponse",
   tipo: "entry.789228631",
   endereco: "entry.815929417",
-  obs: "entry.589356224"
+  obs: "entry.589356224",
+  bairro: "entry.1142939747",
+  lat: "entry.791250294",
+  lon: "entry.1728870845"
 };
+// App da Web do Google que devolve só os reports ativos (a planilha não fica exposta)
+const REPORTS_URL = "https://script.google.com/macros/s/AKfycbychFDiLapsFMaRxLSN-Tc-G3GNGjFVUDjHMpjD3fNfn1NLB_p-R3op3WUCsGnCb5Br_g/exec";
+// Limites de Itu para as sugestões de endereço (oeste, sul, leste, norte)
+const LIMITES = "-47.38,-23.33,-47.22,-23.19";
 
 const ICONES = {
   "Trânsito": "🚗", "Acidentes": "💥", "Acidente": "💥", "Buraco na via": "🕳️", "Alagamento": "🌊",
@@ -147,6 +165,10 @@ function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
 
+function norm(s) {
+  return String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
 function tempo(min) {
   if (min == null) return "";
   if (min < 1) return "agora";
@@ -158,7 +180,8 @@ function tempo(min) {
 // minutos_atras vem calculado na hora em que a página foi gerada; soma o tempo desde então
 function idade(it) {
   if (it.minutos_atras == null) return null;
-  const extra = dados?.gerado_em ? Math.max(0, Math.round((Date.now() - new Date(dados.gerado_em)) / 60000)) : 0;
+  const base = it._gerado || dados?.gerado_em;
+  const extra = base ? Math.max(0, Math.round((Date.now() - new Date(base)) / 60000)) : 0;
   return it.minutos_atras + extra;
 }
 
@@ -169,10 +192,12 @@ function atualizarStatus() {
   const el = document.getElementById("status-waze");
   const hora = quando.toLocaleString("pt-BR", { hour: "2-digit", minute: "2-digit",
     day: min > 720 ? "2-digit" : undefined, month: min > 720 ? "2-digit" : undefined });
-  el.textContent = `${dados.waze?.total ?? 0} avisos · coletados às ${hora} (${tempo(min)})`;
+  const nw = dados.waze?.total ?? 0;
+  el.textContent = `${nw} ${nw === 1 ? "aviso" : "avisos"} · coletados às ${hora} (${tempo(min)})`;
   el.className = "status" + (min > 480 ? " velho" : "");
+  const n = usuarios?.total ?? 0;
   document.getElementById("status-usuarios").textContent =
-    `${dados.usuarios?.total ?? 0} reports · ativos agora`;
+    usuarios ? `${n} ${n === 1 ? "report ativo" : "reports ativos"}` : "carregando…";
 }
 
 function linkMapa(it) {
@@ -182,12 +207,12 @@ function linkMapa(it) {
 
 function renderLista(chave, grupo, vazio) {
   const alvo = document.getElementById(`lista-${chave}`);
-  const filtro = document.getElementById("busca").value.trim().toLowerCase();
+  const filtro = norm(document.getElementById("busca").value.trim());
   const cats = grupo?.categorias ?? [];
   let html = "";
   for (const cat of cats) {
     const itens = cat.itens.filter(it => !filtro ||
-      `${it.endereco} ${it.bairro ?? ""} ${it.cidade ?? ""} ${it.detalhe ?? ""}`.toLowerCase().includes(filtro));
+      norm(`${it.endereco} ${it.bairro ?? ""} ${it.cidade ?? ""} ${it.detalhe ?? ""}`).includes(filtro));
     if (!itens.length) continue;
     const id = `${chave}|${cat.nome}`;
     const aberto = filtro || abertas.has(id) ? " open" : "";
@@ -212,10 +237,32 @@ function renderLista(chave, grupo, vazio) {
 
 function render() {
   renderLista("waze", dados.waze, "Nenhum aviso de trânsito ou polícia na última coleta. 🎉");
-  renderLista("usuarios", dados.usuarios, "Nenhum report ativo. Toque em “+ Reportar” para adicionar.");
+  if (usuarios) renderLista("usuarios", usuarios, "Nenhum report ativo. Toque em “+ Reportar” para adicionar.");
+}
+
+const ORDEM = ["Trânsito", "Acidentes", "Buraco na via", "Alagamento", "Via interditada", "Polícia", "Outros"];
+let usuarios = null;
+
+async function carregarUsuarios() {
+  try {
+    const r = await fetch(`${REPORTS_URL}?t=${Date.now()}`);
+    if (!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    const grupos = {};
+    for (const it of d.itens) { it._gerado = d.gerado_em; (grupos[it.categoria] ||= []).push(it); }
+    const nomes = Object.keys(grupos).sort((a, b) =>
+      (ORDEM.indexOf(a) + 1 || 99) - (ORDEM.indexOf(b) + 1 || 99));
+    for (const n of nomes) grupos[n].sort((a, b) => a.minutos_atras - b.minutos_atras);
+    usuarios = { total: d.itens.length, categorias: nomes.map(n => ({ nome: n, itens: grupos[n] })) };
+  } catch (e) {
+    if (!usuarios) document.getElementById("lista-usuarios").innerHTML =
+      '<div class="erro">Não consegui carregar os reports. Tente de novo em instantes.</div>';
+  }
+  if (dados) { atualizarStatus(); render(); }
 }
 
 async function carregar() {
+  carregarUsuarios();
   try {
     const r = await fetch(`alertas.json?t=${Date.now()}`, { cache: "no-store" });
     if (!r.ok) throw new Error(r.status);
@@ -237,6 +284,7 @@ const toast = msg => { const t = document.getElementById("toast"); t.textContent
 document.getElementById("abrir-report").addEventListener("click", () => {
   if (!FORM.action) { toast("Reports ainda não configurados."); return; }
   document.getElementById("form-report").reset();
+  escolhido = null; listaSug.style.display = "none";
   dlg.showModal();
 });
 document.getElementById("cancelar").addEventListener("click", () => dlg.close());
@@ -249,12 +297,18 @@ document.getElementById("form-report").addEventListener("submit", async ev => {
   corpo.append(FORM.tipo, document.getElementById("f-tipo").value);
   corpo.append(FORM.endereco, end);
   corpo.append(FORM.obs, document.getElementById("f-obs").value.trim());
+  if (escolhido && end.startsWith(escolhido.rua)) {
+    corpo.append(FORM.bairro, escolhido.bairro || "");
+    corpo.append(FORM.lat, String(escolhido.lat));
+    corpo.append(FORM.lon, String(escolhido.lon));
+  }
   const btn = document.getElementById("enviar");
   btn.disabled = true; btn.textContent = "Enviando…";
   try {
     await fetch(FORM.action, { method: "POST", mode: "no-cors", body: corpo });
     dlg.close();
-    toast("Report enviado! Aparece na lista em até ~15 min.");
+    toast("Report enviado!");
+    setTimeout(carregarUsuarios, 1500);
   } catch (e) {
     toast("Não consegui enviar. Verifique a internet e tente de novo.");
   } finally {
@@ -262,9 +316,58 @@ document.getElementById("form-report").addEventListener("submit", async ev => {
   }
 });
 
+// ---------- Sugestões de endereço enquanto digita ----------
+const campoEnd = document.getElementById("f-end");
+const listaSug = document.getElementById("sugestoes");
+let escolhido = null, timerSug = null, ultimaBusca = "";
+
+campoEnd.addEventListener("input", () => {
+  if (escolhido && !campoEnd.value.startsWith(escolhido.rua)) escolhido = null;
+  clearTimeout(timerSug);
+  const q = campoEnd.value.trim();
+  if (escolhido || q.length < 3 || /,\s*\d/.test(q)) { listaSug.style.display = "none"; return; }
+  timerSug = setTimeout(() => buscarSugestoes(q), 300);
+});
+
+async function buscarSugestoes(q) {
+  ultimaBusca = q;
+  try {
+    const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&bbox=${LIMITES}&limit=10`);
+    const d = await r.json();
+    if (q !== ultimaBusca) return;
+    const vistos = new Set(), itens = [];
+    for (const f of d.features) {
+      const p = f.properties;
+      const rua = p.street || p.name;
+      if (!rua) continue;
+      const bairro = p.district || p.locality || "";
+      const chave = norm(rua + "|" + bairro);
+      if (vistos.has(chave)) continue;
+      vistos.add(chave);
+      itens.push({ rua, bairro, cidade: p.city || "", lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] });
+      if (itens.length >= 6) break;
+    }
+    listaSug.innerHTML = itens.map((it, i) =>
+      `<li data-i="${i}"><div class="s-rua">${esc(it.rua)}</div>
+       <div class="s-bairro">${esc([it.bairro, it.cidade].filter(Boolean).join(" · "))}</div></li>`).join("");
+    listaSug.style.display = itens.length ? "block" : "none";
+    listaSug.querySelectorAll("li").forEach(li => li.addEventListener("click", () => {
+      escolhido = itens[+li.dataset.i];
+      campoEnd.value = escolhido.rua + ", ";
+      listaSug.style.display = "none";
+      campoEnd.focus();
+      const fim = campoEnd.value.length;
+      campoEnd.setSelectionRange(fim, fim);
+    }));
+  } catch (e) {
+    listaSug.style.display = "none";
+  }
+}
+
 document.getElementById("busca").addEventListener("input", () => dados && render());
 document.addEventListener("visibilitychange", () => { if (!document.hidden) carregar(); });
 setInterval(carregar, 2 * 60 * 1000);
+setInterval(carregarUsuarios, 60 * 1000);
 setInterval(() => { if (dados) { atualizarStatus(); render(); } }, 60 * 1000);
 carregar();
 </script>
