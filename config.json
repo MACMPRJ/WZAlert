@@ -1,9 +1,9 @@
 {
-  "nome_regiao": "Minha região",
-  "top": -23.50,
-  "bottom": -23.60,
-  "left": -46.70,
-  "right": -46.60,
+  "nome_regiao": "Itu",
+  "top": -23.19,
+  "bottom": -23.33,
+  "left": -47.38,
+  "right": -47.22,
   "incluir_transito": true,
   "nivel_minimo_transito": 3,
   "max_geocodificacoes_por_execucao": 80
