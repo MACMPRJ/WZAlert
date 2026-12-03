@@ -1,5 +1,5 @@
 """
-Coleta os alertas ativos do mapa ao vivo do Waze numa região,
+Lê os alertas do Waze coletados pelo Apify (actor sian.agency/waze-traffic-scraper),
 converte as coordenadas em endereço aproximado (rua + número)
 e gera site/alertas.json para a página.
 
@@ -7,6 +7,7 @@ Uso: python coletar.py
 Configuração: config.json
 """
 import json
+import os
 import sys
 import time
 from datetime import datetime, timezone, timedelta
@@ -19,14 +20,7 @@ CONFIG = json.loads((BASE / "config.json").read_text(encoding="utf-8"))
 CACHE_FILE = BASE / "cache" / "enderecos.json"
 SAIDA = BASE / "site" / "alertas.json"
 
-WAZE_URL = "https://www.waze.com/live-map/api/georss"
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/reverse"
-HEADERS_WAZE = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                  "(KHTML, like Gecko) Chrome/131.0 Safari/537.36",
-    "Referer": "https://www.waze.com/live-map/",
-    "Accept": "application/json",
-}
 # O Nominatim exige um User-Agent que identifique o app
 HEADERS_NOMINATIM = {"User-Agent": "waze-alertas-pessoal/1.0 (projeto pessoal)"}
 
@@ -126,24 +120,63 @@ def montar_endereco(rua_waze, geo):
     return texto, bairro
 
 
+APIFY_ACTOR = "sian.agency~waze-traffic-scraper"
+APIFY_API = f"https://api.apify.com/v2/acts/{APIFY_ACTOR}/runs/last"
+
+
+def _ms(iso):
+    try:
+        return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp() * 1000
+    except Exception:
+        return None
+
+
 def buscar_waze():
-    params = {
-        "top": CONFIG["top"], "bottom": CONFIG["bottom"],
-        "left": CONFIG["left"], "right": CONFIG["right"],
-        "env": "row",
-        "types": "alerts,traffic" if CONFIG.get("incluir_transito", True) else "alerts",
-    }
-    ultimo_erro = None
-    for tentativa in range(3):
-        try:
-            r = requests.get(WAZE_URL, params=params, headers=HEADERS_WAZE, timeout=20)
-            r.raise_for_status()
-            return r.json()
-        except Exception as e:
-            ultimo_erro = e
-            print(f"Tentativa {tentativa + 1} falhou: {e}")
-            time.sleep(5)
-    raise RuntimeError(f"Não consegui buscar os dados do Waze: {ultimo_erro}")
+    """Lê o resultado da última execução bem-sucedida do actor no Apify
+    e devolve no mesmo formato do mapa ao vivo do Waze ({alerts, jams})."""
+    token = os.environ.get("APIFY_TOKEN")
+    if not token:
+        raise RuntimeError("Falta o segredo APIFY_TOKEN no GitHub")
+    h = {"Authorization": f"Bearer {token}"}
+    run = requests.get(APIFY_API, headers=h, params={"status": "SUCCEEDED"}, timeout=30)
+    run.raise_for_status()
+    run = run.json()["data"]
+    itens = requests.get(f"{APIFY_API}/dataset/items", headers=h, timeout=60,
+                         params={"status": "SUCCEEDED", "clean": "true", "format": "json"})
+    itens.raise_for_status()
+
+    alerts, jams = [], []
+    for it in itens.json():
+        lat, lon = it.get("latitude"), it.get("longitude")
+        if it.get("recordType") == "jam":
+            linha = it.get("lineCoordinates") or it.get("line") or []
+            pts = []
+            for p in linha:
+                if isinstance(p, dict):
+                    pts.append({"x": p.get("x", p.get("lng", p.get("longitude"))),
+                                "y": p.get("y", p.get("lat", p.get("latitude")))})
+                elif isinstance(p, (list, tuple)) and len(p) >= 2:
+                    pts.append({"x": p[1], "y": p[0]} if abs(p[0]) < 30 else {"x": p[0], "y": p[1]})
+            if not pts and lat is not None:
+                pts = [{"x": lon, "y": lat}]
+            jams.append({
+                "street": it.get("street"), "city": it.get("city"),
+                "level": it.get("jamLevel", it.get("level")),
+                "speedKMH": it.get("speedKmh", it.get("speedKMH")),
+                "length": it.get("lengthMeters", it.get("length")),
+                "line": pts,
+            })
+        else:
+            alerts.append({
+                "type": it.get("alertType") or it.get("type"),
+                "subtype": it.get("alertSubtype") or it.get("subtype") or "",
+                "street": it.get("street"), "city": it.get("city"),
+                "location": {"x": lon, "y": lat},
+                "pubMillis": it.get("pubMillis") or _ms(it.get("publishDatetimeUtc") or ""),
+                "nThumbsUp": it.get("nThumbsUp", 0),
+                "reliability": it.get("alertReliability", it.get("reliability")),
+            })
+    return {"alerts": alerts, "jams": jams, "coletado_em": run.get("finishedAt")}
 
 
 def categoria_do_alerta(a):
@@ -174,7 +207,7 @@ def processar(dados, geo):
             "lat": lat, "lon": lon,
             "confirmacoes": a.get("nThumbsUp", 0),
             "confiabilidade": a.get("reliability"),
-            "minutos_atras": int((agora_ms - a.get("pubMillis", agora_ms)) / 60000),
+            "minutos_atras": int((agora_ms - (a.get("pubMillis") or agora_ms)) / 60000),
             "detalhe": None,
         })
 
@@ -224,7 +257,9 @@ def main():
 
     saida = {
         "regiao": CONFIG.get("nome_regiao", ""),
-        "atualizado_em": datetime.now(BRT).isoformat(timespec="seconds"),
+        "atualizado_em": (datetime.fromisoformat(dados["coletado_em"].replace("Z", "+00:00"))
+                          .astimezone(BRT).isoformat(timespec="seconds")
+                          if dados.get("coletado_em") else datetime.now(BRT).isoformat(timespec="seconds")),
         "total": len(itens),
         "categorias": [{"nome": c, "itens": grupos[c]} for c in ordenadas],
     }
