@@ -2,7 +2,7 @@ name: Atualizar alertas
 
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "*/15 * * * *"   # a cada 15 min lê o último resultado do Apify (não gasta crédito)
   workflow_dispatch:
 
 permissions:
@@ -37,6 +37,8 @@ jobs:
 
       - name: Coletar alertas
         run: python coletar.py
+        env:
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
 
       - uses: actions/configure-pages@v5
 
