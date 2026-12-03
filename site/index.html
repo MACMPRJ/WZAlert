@@ -25,7 +25,6 @@
   .topo { display: flex; align-items: center; gap: 10px; }
   .topo h1 { flex: 1; }
   #atualizar[disabled] { opacity: .6; }
-  .status a { color: var(--acento); text-decoration: none; }
   .carregando { text-align: center; color: var(--sub); padding: 22px 16px; }
   .carregando::before { content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px;
                         border: 2px solid var(--linha); border-top-color: var(--acento); border-radius: 50%; animation: gira .8s linear infinite; }
@@ -103,7 +102,7 @@
 <main>
   <section class="bloco">
     <div class="bloco-topo">
-      <div class="txt"><h2>📡 Reports do Waze</h2><div class="status" id="status-waze">Carregando…</div></div>
+      <div class="txt"><h2>📡 Reports do Waze</h2><div class="status" id="status-waze">carregando…</div></div>
     </div>
     <div id="lista-waze"></div>
   </section>
@@ -159,11 +158,9 @@ const FORM = {
   lon: "entry.1728870845",
   cidade: "entry.1789453937"
 };
-// App da Web do Google: devolve os reports ativos e os avisos do Waze de cada cidade
+// App da Web do Google: devolve os reports ativos e os avisos do Waze
 const API = "https://script.google.com/macros/s/AKfycbychFDiLapsFMaRxLSN-Tc-G3GNGjFVUDjHMpjD3fNfn1NLB_p-R3op3WUCsGnCb5Br_g/exec";
 const CIDADE_INICIAL = { nome: "Itu", uf: "SP", lat: -23.2544, lon: -47.2927 };
-// Página do Apify onde se dispara uma coleta nova (botão Start) — no plano grátis só por lá
-const URL_NOVA_COLETA = "https://console.apify.com/actors/i5oeG5dLIfNja0yWt/input";
 
 const ICONES = {
   "Trânsito": "🚗", "Acidentes": "💥", "Acidente": "💥", "Buraco na via": "🕳️", "Alagamento": "🌊",
@@ -256,21 +253,15 @@ async function carregarWaze() {
 function statusWaze() {
   const el = $("status-waze");
   el.className = "status";
-  if (!wazeInfo) { el.textContent = "buscando…"; return; }
-  const partes = [];
+  if (!wazeInfo) { el.textContent = "carregando…"; return; }
+  if (wazeInfo.erro || wazeInfo.aviso === "sem_token") { el.textContent = "indisponível no momento"; return; }
+  if (!wazeInfo.coletado_em) { el.textContent = "sem dados ainda"; return; }
+  const quando = new Date(wazeInfo.coletado_em);
+  const min = Math.round((Date.now() - quando) / 60000);
+  const hora = quando.toLocaleString("pt-BR", { hour: "2-digit", minute: "2-digit",
+    day: min > 720 ? "2-digit" : undefined, month: min > 720 ? "2-digit" : undefined });
   const n = waze?.total ?? 0;
-  if (wazeInfo.coletado_em) {
-    const quando = new Date(wazeInfo.coletado_em);
-    const min = Math.round((Date.now() - quando) / 60000);
-    const hora = quando.toLocaleString("pt-BR", { hour: "2-digit", minute: "2-digit",
-      day: min > 720 ? "2-digit" : undefined, month: min > 720 ? "2-digit" : undefined });
-    partes.push(`${n} ${n === 1 ? "aviso" : "avisos"} · coletados às ${hora} (${tempo(min)})`);
-    if (min > 180) el.className = "status velho";
-  }
-  if (wazeInfo.aviso === "sem_token") partes.push("leitura do Waze não configurada");
-  if (wazeInfo.erro) { partes.push("erro ao ler o Waze"); el.className = "status velho"; }
-  el.innerHTML = esc(partes.join(" · ") || "sem coleta ainda") +
-    ` · <a href="${URL_NOVA_COLETA}" target="_blank" rel="noopener">nova coleta ↗</a>`;
+  el.textContent = `${n} ${n === 1 ? "aviso" : "avisos"} · atualizado às ${hora}`;
 }
 
 function statusUsuarios() {
@@ -318,9 +309,9 @@ function render() {
   statusUsuarios();
   if (!cidade) return;
   if (!wazeInfo) $("lista-waze").innerHTML = '<div class="carregando">Buscando avisos do Waze…</div>';
-  else if (wazeInfo.erro && !waze?.total) $("lista-waze").innerHTML = `<div class="erro">Não consegui buscar os avisos agora.<br><small>${esc(wazeInfo.erro)}</small></div>`;
+  else if ((wazeInfo.erro || wazeInfo.aviso === "sem_token") && !waze?.total) $("lista-waze").innerHTML = '<div class="erro">Não consegui carregar os avisos do Waze agora. Toque em 🔄 Atualizar em instantes.</div>';
   else renderLista("waze", waze, wazeInfo.coletado_em ? "Nenhum aviso de trânsito ou polícia na última coleta. 🎉"
-                                                     : "Ainda não há coleta do Waze.");
+                                                     : "Ainda não há avisos do Waze.");
   if (!usuarios) $("lista-usuarios").innerHTML = '<div class="carregando">Carregando reports…</div>';
   else if (usuarios.erro) $("lista-usuarios").innerHTML = '<div class="erro">Não consegui carregar os reports. Tente de novo em instantes.</div>';
   else renderLista("usuarios", usuarios, "Nenhum report ativo. Toque em “+ Reportar” para adicionar.");
@@ -368,7 +359,7 @@ $("form-report").addEventListener("submit", async ev => {
   }
 });
 
-// Sugestões de endereço enquanto digita (só em Itu e arredores)
+// Sugestões de endereço enquanto digita (Itu e arredores)
 campoEnd.addEventListener("input", () => {
   if (escolhido && !campoEnd.value.startsWith(escolhido.rua)) escolhido = null;
   clearTimeout(timerSug);
