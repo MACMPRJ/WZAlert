@@ -83,9 +83,10 @@ function atualizarStatus() {
   const quando = new Date(dados.atualizado_em);
   const min = Math.round((Date.now() - quando) / 60000);
   const el = document.getElementById("status");
-  el.textContent = `${dados.total} avisos · atualizado ${min < 1 ? "agora" : `há ${min} min`}`;
-  el.className = min > 40 ? "velho" : "";
-  if (min > 40) el.textContent += " (dados antigos)";
+  const hora = quando.toLocaleString("pt-BR", { hour: "2-digit", minute: "2-digit",
+    day: min > 720 ? "2-digit" : undefined, month: min > 720 ? "2-digit" : undefined });
+  el.textContent = `${dados.total} avisos · coletados às ${hora} (${tempo(min)})`;
+  el.className = min > 480 ? "velho" : "";
 }
 
 function render() {
