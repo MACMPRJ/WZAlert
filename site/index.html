@@ -22,6 +22,15 @@
   header { position: sticky; top: 0; z-index: 5; background: var(--bg);
            padding: calc(12px + env(safe-area-inset-top)) 16px 10px; border-bottom: 1px solid var(--linha); }
   h1 { font-size: 20px; margin: 0; }
+  .linha-cidade { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  #cidade { flex: 1; min-width: 0; padding: 9px 10px; font-size: 16px; border-radius: 10px;
+            border: 1px solid var(--linha); background: var(--card); color: var(--txt); }
+  #uf { font-size: 13px; font-weight: 700; color: var(--sub); background: var(--linha); border-radius: 8px; padding: 6px 8px; }
+  #localizar { padding: 9px 11px; }
+  .carregando { text-align: center; color: var(--sub); padding: 22px 16px; }
+  .carregando::before { content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px;
+                        border: 2px solid var(--linha); border-top-color: var(--acento); border-radius: 50%; animation: gira .8s linear infinite; }
+  @keyframes gira { to { transform: rotate(360deg); } }
   #busca { width: 100%; margin-top: 10px; padding: 10px 12px; font-size: 16px; border-radius: 10px;
            border: 1px solid var(--linha); background: var(--card); color: var(--txt); }
   main { padding: 12px 12px 40px; max-width: 720px; margin: 0 auto; }
@@ -86,6 +95,11 @@
 <body>
 <header>
   <h1 id="titulo">Alertas de trânsito</h1>
+  <div class="linha-cidade">
+    <span id="uf">··</span>
+    <select id="cidade" aria-label="Cidade"><option>Carregando cidades…</option></select>
+    <button class="btn sec" id="localizar" title="Usar minha localização">📍</button>
+  </div>
   <input id="busca" type="search" placeholder="Filtrar por rua ou bairro" autocomplete="off">
 </header>
 
@@ -99,7 +113,7 @@
 
   <section class="bloco">
     <div class="bloco-topo">
-      <div class="txt"><h2>🙋 Reports dos usuários</h2><div class="status" id="status-usuarios">ativos agora</div></div>
+      <div class="txt"><h2>🙋 Reports dos usuários</h2><div class="status" id="status-usuarios"></div></div>
       <button class="btn" id="abrir-report">+ Reportar</button>
     </div>
     <div id="lista-usuarios"></div>
@@ -136,7 +150,8 @@
 <div class="toast" id="toast"></div>
 
 <script>
-// Formulário do Google que recebe os reports (preenchido na configuração)
+// ---------- Configuração ----------
+// Formulário do Google que recebe os reports
 const FORM = {
   action: "https://docs.google.com/forms/d/e/1FAIpQLSdQI0n9pD-BQCTAAKTxw33KAm7HrViz1JXONgnS0nrg273aug/formResponse",
   tipo: "entry.789228631",
@@ -144,31 +159,34 @@ const FORM = {
   obs: "entry.589356224",
   bairro: "entry.1142939747",
   lat: "entry.791250294",
-  lon: "entry.1728870845"
+  lon: "entry.1728870845",
+  cidade: "entry.1789453937"
 };
-// App da Web do Google que devolve só os reports ativos (a planilha não fica exposta)
-const REPORTS_URL = "https://script.google.com/macros/s/AKfycbychFDiLapsFMaRxLSN-Tc-G3GNGjFVUDjHMpjD3fNfn1NLB_p-R3op3WUCsGnCb5Br_g/exec";
-// Limites de Itu para as sugestões de endereço (oeste, sul, leste, norte)
-const LIMITES = "-47.38,-23.33,-47.22,-23.19";
+// App da Web do Google: devolve os reports ativos e os avisos do Waze de cada cidade
+const API = "https://script.google.com/macros/s/AKfycbychFDiLapsFMaRxLSN-Tc-G3GNGjFVUDjHMpjD3fNfn1NLB_p-R3op3WUCsGnCb5Br_g/exec";
+const CIDADE_INICIAL = { nome: "Itu", uf: "SP", lat: -23.2544, lon: -47.2927 };
+const N_CIDADES = 20;
 
 const ICONES = {
   "Trânsito": "🚗", "Acidentes": "💥", "Acidente": "💥", "Buraco na via": "🕳️", "Alagamento": "🌊",
-  "Via interditada": "⛔", "Semáforo com defeito": "🚦", "Obras": "🚧", "Veículo parado": "🚙",
-  "Objeto na pista": "📦", "Faixa interditada": "🚫", "Animal na pista": "🐾",
-  "Polícia": "👮", "Outros perigos": "⚠️", "Outros": "📝"
+  "Via interditada": "⛔", "Polícia": "👮", "Outros": "📝"
 };
-let dados = null;
+const ORDEM = ["Trânsito", "Acidentes", "Buraco na via", "Alagamento", "Via interditada", "Polícia", "Outros"];
 const abertas = new Set(["waze|Trânsito", "waze|Polícia", "usuarios|Trânsito", "usuarios|Polícia",
                          "usuarios|Buraco na via", "usuarios|Acidentes", "usuarios|Alagamento"]);
 
+let cidades = [];          // [nome, uf, lat, lon]
+let cidade = null;         // {nome, uf, lat, lon}
+let waze = null, usuarios = null, wazeInfo = null;
+
+// ---------- Utilidades ----------
+const $ = id => document.getElementById(id);
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
-
 function norm(s) {
-  return String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  return String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
-
 function tempo(min) {
   if (min == null) return "";
   if (min < 1) return "agora";
@@ -176,43 +194,141 @@ function tempo(min) {
   const h = Math.floor(min / 60);
   return h < 24 ? `há ${h} h` : `há ${Math.floor(h / 24)} d`;
 }
-
-// minutos_atras vem calculado na hora em que a página foi gerada; soma o tempo desde então
 function idade(it) {
   if (it.minutos_atras == null) return null;
-  const base = it._gerado || dados?.gerado_em;
-  const extra = base ? Math.max(0, Math.round((Date.now() - new Date(base)) / 60000)) : 0;
+  const extra = it._gerado ? Math.max(0, Math.round((Date.now() - new Date(it._gerado)) / 60000)) : 0;
   return it.minutos_atras + extra;
 }
+function distKm(aLat, aLon, bLat, bLon) {
+  const r = Math.PI / 180, dLat = (bLat - aLat) * r, dLon = (bLon - aLon) * r;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(aLat * r) * Math.cos(bLat * r) * Math.sin(dLon / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(x));
+}
+const chaveCidade = c => `${c.nome} - ${c.uf}`;
+const toast = msg => { const t = $("toast"); t.textContent = msg; t.style.display = "block";
+                       clearTimeout(toast._t); toast._t = setTimeout(() => t.style.display = "none", 4000); };
 
-function atualizarStatus() {
-  if (!dados) return;
-  const quando = new Date(dados.atualizado_em);
-  const min = Math.round((Date.now() - quando) / 60000);
-  const el = document.getElementById("status-waze");
-  const hora = quando.toLocaleString("pt-BR", { hour: "2-digit", minute: "2-digit",
-    day: min > 720 ? "2-digit" : undefined, month: min > 720 ? "2-digit" : undefined });
-  const nw = dados.waze?.total ?? 0;
-  el.textContent = `${nw} ${nw === 1 ? "aviso" : "avisos"} · coletados às ${hora} (${tempo(min)})`;
-  el.className = "status" + (min > 480 ? " velho" : "");
+function agrupar(itens, gerado) {
+  const grupos = {};
+  for (const it of itens) { it._gerado = gerado; (grupos[it.categoria] ||= []).push(it); }
+  const nomes = Object.keys(grupos).sort((a, b) => (ORDEM.indexOf(a) + 1 || 99) - (ORDEM.indexOf(b) + 1 || 99));
+  for (const n of nomes) grupos[n].sort((a, b) => (b.nivel || 0) - (a.nivel || 0) || (a.minutos_atras ?? 0) - (b.minutos_atras ?? 0));
+  return { total: itens.length, categorias: nomes.map(n => ({ nome: n, itens: grupos[n] })) };
+}
+
+// ---------- Cidades e localização ----------
+function montarLista(lat, lon) {
+  const perto = cidades.map(c => ({ nome: c[0], uf: c[1], lat: c[2], lon: c[3], d: distKm(lat, lon, c[2], c[3]) }))
+                       .sort((a, b) => a.d - b.d).slice(0, N_CIDADES);
+  if (cidade && !perto.some(c => chaveCidade(c) === chaveCidade(cidade))) perto.unshift({ ...cidade, d: null });
+  const sel = $("cidade");
+  sel.innerHTML = perto.map((c, i) => `<option value="${i}">${esc(c.nome)}${c.d != null && c.d >= 1 ? ` · ${Math.round(c.d)} km` : ""}</option>`).join("");
+  sel._lista = perto;
+  const idx = cidade ? perto.findIndex(c => chaveCidade(c) === chaveCidade(cidade)) : 0;
+  sel.value = String(Math.max(0, idx));
+  $("uf").textContent = (cidade || perto[0]).uf;
+}
+
+function escolherCidade(c, salvar = true) {
+  cidade = { nome: c.nome, uf: c.uf, lat: c.lat, lon: c.lon };
+  if (salvar) { try { localStorage.setItem("cidade", JSON.stringify(cidade)); } catch (e) {} }
+  $("uf").textContent = cidade.uf;
+  $("titulo").textContent = `Alertas · ${cidade.nome}`;
+  waze = usuarios = wazeInfo = null;
+  render();
+  carregarUsuarios();
+  carregarWaze();
+}
+
+function localizar(manual) {
+  if (!navigator.geolocation) { if (manual) toast("Este aparelho não informa a localização."); return; }
+  navigator.geolocation.getCurrentPosition(pos => {
+    const { latitude: lat, longitude: lon } = pos.coords;
+    const maisPerto = cidades.map(c => ({ nome: c[0], uf: c[1], lat: c[2], lon: c[3], d: distKm(lat, lon, c[2], c[3]) }))
+                             .sort((a, b) => a.d - b.d)[0];
+    const trocar = manual || !cidade;
+    if (trocar) cidade = { nome: maisPerto.nome, uf: maisPerto.uf, lat: maisPerto.lat, lon: maisPerto.lon };
+    montarLista(lat, lon);
+    if (trocar) escolherCidade(cidade);
+  }, () => {
+    if (manual) toast("Não consegui pegar sua localização. Escolha a cidade na lista.");
+  }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 10 * 60 * 1000 });
+}
+
+$("cidade").addEventListener("change", e => {
+  const c = e.target._lista[+e.target.value];
+  if (c) escolherCidade(c);
+});
+$("localizar").addEventListener("click", () => localizar(true));
+
+// ---------- Dados ----------
+async function carregarUsuarios() {
+  const alvo = cidade;
+  try {
+    const r = await fetch(`${API}?acao=reports&cidade=${encodeURIComponent(chaveCidade(alvo))}&t=${Date.now()}`);
+    const d = await r.json();
+    if (alvo !== cidade) return;
+    usuarios = agrupar(d.itens || [], d.gerado_em);
+  } catch (e) {
+    if (alvo === cidade && !usuarios) usuarios = { erro: true };
+  }
+  render();
+}
+
+async function carregarWaze() {
+  const alvo = cidade;
+  try {
+    const q = `acao=waze&cidade=${encodeURIComponent(chaveCidade(alvo))}&lat=${alvo.lat}&lon=${alvo.lon}`;
+    const r = await fetch(`${API}?${q}&t=${Date.now()}`);
+    const d = await r.json();
+    if (alvo !== cidade) return;
+    wazeInfo = d;
+    waze = agrupar(d.itens || [], d.gerado_em);
+  } catch (e) {
+    if (alvo === cidade && !waze) wazeInfo = { erro: "Sem conexão com o servidor." };
+  }
+  render();
+}
+
+// ---------- Tela ----------
+function statusWaze() {
+  const el = $("status-waze");
+  el.className = "status";
+  if (!wazeInfo) { el.textContent = "buscando…"; return; }
+  const partes = [];
+  const n = waze?.total ?? 0;
+  if (wazeInfo.coletado_em) {
+    const quando = new Date(wazeInfo.coletado_em);
+    const min = Math.round((Date.now() - quando) / 60000);
+    const hora = quando.toLocaleString("pt-BR", { hour: "2-digit", minute: "2-digit",
+      day: min > 720 ? "2-digit" : undefined, month: min > 720 ? "2-digit" : undefined });
+    partes.push(`${n} ${n === 1 ? "aviso" : "avisos"} · coletados às ${hora} (${tempo(min)})`);
+    if (min > 180) el.className = "status velho";
+  }
+  if (wazeInfo.aviso === "limite_diario") partes.push("limite de coletas do dia atingido");
+  if (wazeInfo.aviso === "sem_token") partes.push("coleta ainda não configurada");
+  if (wazeInfo.erro) { partes.push("erro na coleta"); el.className = "status velho"; }
+  el.textContent = partes.join(" · ") || "sem coleta ainda";
+}
+
+function statusUsuarios() {
   const n = usuarios?.total ?? 0;
-  document.getElementById("status-usuarios").textContent =
-    usuarios ? `${n} ${n === 1 ? "report ativo" : "reports ativos"}` : "carregando…";
+  $("status-usuarios").textContent = usuarios && !usuarios.erro ? `${n} ${n === 1 ? "report ativo" : "reports ativos"}` : "";
 }
 
 function linkMapa(it) {
-  const q = (it.lat != null && it.lon != null) ? `${it.lat},${it.lon}` : encodeURIComponent(it.busca || it.endereco);
+  const q = (it.lat != null && it.lon != null) ? `${it.lat},${it.lon}`
+          : encodeURIComponent(it.busca || `${it.endereco}, ${cidade ? chaveCidade(cidade) : ""}`);
   return `https://www.google.com/maps/search/?api=1&query=${q}`;
 }
 
 function renderLista(chave, grupo, vazio) {
-  const alvo = document.getElementById(`lista-${chave}`);
-  const filtro = norm(document.getElementById("busca").value.trim());
-  const cats = grupo?.categorias ?? [];
+  const alvo = $(`lista-${chave}`);
+  const filtro = norm($("busca").value.trim());
   let html = "";
-  for (const cat of cats) {
+  for (const cat of grupo.categorias) {
     const itens = cat.itens.filter(it => !filtro ||
-      norm(`${it.endereco} ${it.bairro ?? ""} ${it.cidade ?? ""} ${it.detalhe ?? ""}`).includes(filtro));
+      norm(`${it.endereco} ${it.bairro ?? ""} ${it.detalhe ?? ""}`).includes(filtro));
     if (!itens.length) continue;
     const id = `${chave}|${cat.nome}`;
     const aberto = filtro || abertas.has(id) ? " open" : "";
@@ -236,73 +352,48 @@ function renderLista(chave, grupo, vazio) {
 }
 
 function render() {
-  renderLista("waze", dados.waze, "Nenhum aviso de trânsito ou polícia na última coleta. 🎉");
-  if (usuarios) renderLista("usuarios", usuarios, "Nenhum report ativo. Toque em “+ Reportar” para adicionar.");
-}
-
-const ORDEM = ["Trânsito", "Acidentes", "Buraco na via", "Alagamento", "Via interditada", "Polícia", "Outros"];
-let usuarios = null;
-
-async function carregarUsuarios() {
-  try {
-    const r = await fetch(`${REPORTS_URL}?t=${Date.now()}`);
-    if (!r.ok) throw new Error(r.status);
-    const d = await r.json();
-    const grupos = {};
-    for (const it of d.itens) { it._gerado = d.gerado_em; (grupos[it.categoria] ||= []).push(it); }
-    const nomes = Object.keys(grupos).sort((a, b) =>
-      (ORDEM.indexOf(a) + 1 || 99) - (ORDEM.indexOf(b) + 1 || 99));
-    for (const n of nomes) grupos[n].sort((a, b) => a.minutos_atras - b.minutos_atras);
-    usuarios = { total: d.itens.length, categorias: nomes.map(n => ({ nome: n, itens: grupos[n] })) };
-  } catch (e) {
-    if (!usuarios) document.getElementById("lista-usuarios").innerHTML =
-      '<div class="erro">Não consegui carregar os reports. Tente de novo em instantes.</div>';
-  }
-  if (dados) { atualizarStatus(); render(); }
-}
-
-async function carregar() {
-  carregarUsuarios();
-  try {
-    const r = await fetch(`alertas.json?t=${Date.now()}`, { cache: "no-store" });
-    if (!r.ok) throw new Error(r.status);
-    dados = await r.json();
-    if (dados.regiao) document.getElementById("titulo").textContent = `Alertas · ${dados.regiao}`;
-    atualizarStatus();
-    render();
-  } catch (e) {
-    if (!dados) document.getElementById("lista-waze").innerHTML =
-      '<div class="erro">Não consegui carregar os avisos. Puxe para atualizar.</div>';
-  }
+  statusWaze();
+  statusUsuarios();
+  if (!cidade) return;
+  if (!wazeInfo) $("lista-waze").innerHTML = '<div class="carregando">Buscando avisos do Waze… (pode levar até 1 min)</div>';
+  else if (wazeInfo.erro && !waze?.total) $("lista-waze").innerHTML = `<div class="erro">Não consegui buscar os avisos agora.<br><small>${esc(wazeInfo.erro)}</small></div>`;
+  else renderLista("waze", waze, wazeInfo.coletado_em ? "Nenhum aviso de trânsito ou polícia na última coleta. 🎉"
+                                                     : "Ainda não há coleta para esta cidade.");
+  if (!usuarios) $("lista-usuarios").innerHTML = '<div class="carregando">Carregando reports…</div>';
+  else if (usuarios.erro) $("lista-usuarios").innerHTML = '<div class="erro">Não consegui carregar os reports. Tente de novo em instantes.</div>';
+  else renderLista("usuarios", usuarios, "Nenhum report ativo nesta cidade. Toque em “+ Reportar” para adicionar.");
 }
 
 // ---------- Envio de report ----------
-const dlg = document.getElementById("dlg");
-const toast = msg => { const t = document.getElementById("toast"); t.textContent = msg; t.style.display = "block";
-                       setTimeout(() => t.style.display = "none", 4000); };
+const dlg = $("dlg");
+const campoEnd = $("f-end");
+const listaSug = $("sugestoes");
+let escolhido = null, timerSug = null, ultimaBusca = "";
 
-document.getElementById("abrir-report").addEventListener("click", () => {
-  if (!FORM.action) { toast("Reports ainda não configurados."); return; }
-  document.getElementById("form-report").reset();
+$("abrir-report").addEventListener("click", () => {
+  if (!cidade) return;
+  $("form-report").reset();
   escolhido = null; listaSug.style.display = "none";
+  dlg.querySelector("h3").textContent = `Novo report · ${cidade.nome}`;
   dlg.showModal();
 });
-document.getElementById("cancelar").addEventListener("click", () => dlg.close());
+$("cancelar").addEventListener("click", () => dlg.close());
 
-document.getElementById("form-report").addEventListener("submit", async ev => {
+$("form-report").addEventListener("submit", async ev => {
   ev.preventDefault();
-  const end = document.getElementById("f-end").value.trim();
+  const end = campoEnd.value.trim();
   if (!end) return;
   const corpo = new URLSearchParams();
-  corpo.append(FORM.tipo, document.getElementById("f-tipo").value);
+  corpo.append(FORM.tipo, $("f-tipo").value);
   corpo.append(FORM.endereco, end);
-  corpo.append(FORM.obs, document.getElementById("f-obs").value.trim());
+  corpo.append(FORM.obs, $("f-obs").value.trim());
+  corpo.append(FORM.cidade, chaveCidade(cidade));
   if (escolhido && end.startsWith(escolhido.rua)) {
     corpo.append(FORM.bairro, escolhido.bairro || "");
-    corpo.append(FORM.lat, String(escolhido.lat));
-    corpo.append(FORM.lon, String(escolhido.lon));
+    corpo.append(FORM.lat, String(escolhido.lat).replace(".", ","));
+    corpo.append(FORM.lon, String(escolhido.lon).replace(".", ","));
   }
-  const btn = document.getElementById("enviar");
+  const btn = $("enviar");
   btn.disabled = true; btn.textContent = "Enviando…";
   try {
     await fetch(FORM.action, { method: "POST", mode: "no-cors", body: corpo });
@@ -316,11 +407,7 @@ document.getElementById("form-report").addEventListener("submit", async ev => {
   }
 });
 
-// ---------- Sugestões de endereço enquanto digita ----------
-const campoEnd = document.getElementById("f-end");
-const listaSug = document.getElementById("sugestoes");
-let escolhido = null, timerSug = null, ultimaBusca = "";
-
+// Sugestões de endereço enquanto digita (só na cidade escolhida)
 campoEnd.addEventListener("input", () => {
   if (escolhido && !campoEnd.value.startsWith(escolhido.rua)) escolhido = null;
   clearTimeout(timerSug);
@@ -331,8 +418,10 @@ campoEnd.addEventListener("input", () => {
 
 async function buscarSugestoes(q) {
   ultimaBusca = q;
+  const c = cidade;
+  const bbox = [c.lon - 0.1, c.lat - 0.09, c.lon + 0.1, c.lat + 0.09].map(v => v.toFixed(4)).join(",");
   try {
-    const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&bbox=${LIMITES}&limit=10`);
+    const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&bbox=${bbox}&lat=${c.lat}&lon=${c.lon}&limit=12`);
     const d = await r.json();
     if (q !== ultimaBusca) return;
     const vistos = new Set(), itens = [];
@@ -341,18 +430,20 @@ async function buscarSugestoes(q) {
       const rua = p.street || p.name;
       if (!rua) continue;
       const bairro = p.district || p.locality || "";
-      const chave = norm(rua + "|" + bairro);
+      const chave = norm(rua + "|" + bairro + "|" + (p.city || ""));
       if (vistos.has(chave)) continue;
       vistos.add(chave);
       itens.push({ rua, bairro, cidade: p.city || "", lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] });
-      if (itens.length >= 6) break;
     }
-    listaSug.innerHTML = itens.map((it, i) =>
+    // primeiro as ruas da própria cidade
+    itens.sort((a, b) => (norm(b.cidade) === norm(c.nome)) - (norm(a.cidade) === norm(c.nome)));
+    const mostrar = itens.slice(0, 6);
+    listaSug.innerHTML = mostrar.map((it, i) =>
       `<li data-i="${i}"><div class="s-rua">${esc(it.rua)}</div>
        <div class="s-bairro">${esc([it.bairro, it.cidade].filter(Boolean).join(" · "))}</div></li>`).join("");
-    listaSug.style.display = itens.length ? "block" : "none";
+    listaSug.style.display = mostrar.length ? "block" : "none";
     listaSug.querySelectorAll("li").forEach(li => li.addEventListener("click", () => {
-      escolhido = itens[+li.dataset.i];
+      escolhido = mostrar[+li.dataset.i];
       campoEnd.value = escolhido.rua + ", ";
       listaSug.style.display = "none";
       campoEnd.focus();
@@ -364,12 +455,45 @@ async function buscarSugestoes(q) {
   }
 }
 
-document.getElementById("busca").addEventListener("input", () => dados && render());
-document.addEventListener("visibilitychange", () => { if (!document.hidden) carregar(); });
-setInterval(carregar, 2 * 60 * 1000);
-setInterval(carregarUsuarios, 60 * 1000);
-setInterval(() => { if (dados) { atualizarStatus(); render(); } }, 60 * 1000);
-carregar();
+// Lista de municípios do IBGE com coordenadas (baixada uma vez e guardada no aparelho)
+const URL_MUNICIPIOS = "https://cdn.jsdelivr.net/gh/kelvins/municipios-brasileiros@main/json/municipios.json";
+const UF = {11:"RO",12:"AC",13:"AM",14:"RR",15:"PA",16:"AP",17:"TO",21:"MA",22:"PI",23:"CE",24:"RN",25:"PB",
+  26:"PE",27:"AL",28:"SE",29:"BA",31:"MG",32:"ES",33:"RJ",35:"SP",41:"PR",42:"SC",43:"RS",50:"MS",51:"MT",52:"GO",53:"DF"};
+async function carregarCidades() {
+  try {
+    const salvo = JSON.parse(localStorage.getItem("cidades_v1") || "null");
+    if (salvo && salvo.length > 5000) return salvo;
+  } catch (e) {}
+  try {
+    const lista = await fetch(URL_MUNICIPIOS).then(r => r.json());
+    const compacta = lista.map(m => [m.nome, UF[m.codigo_uf] || "", +m.latitude.toFixed(4), +m.longitude.toFixed(4)]);
+    try { localStorage.setItem("cidades_v1", JSON.stringify(compacta)); } catch (e) {}
+    return compacta;
+  } catch (e) {
+    return [[CIDADE_INICIAL.nome, CIDADE_INICIAL.uf, CIDADE_INICIAL.lat, CIDADE_INICIAL.lon]];
+  }
+}
+
+// ---------- Início ----------
+$("busca").addEventListener("input", render);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && cidade) { carregarUsuarios(); carregarWaze(); }
+});
+setInterval(() => cidade && carregarUsuarios(), 60 * 1000);
+setInterval(() => cidade && carregarWaze(), 5 * 60 * 1000);
+setInterval(render, 60 * 1000);
+
+(async function iniciar() {
+  try { cidade = JSON.parse(localStorage.getItem("cidade") || "null"); } catch (e) { cidade = null; }
+  cidades = await carregarCidades();
+  const base = cidade || CIDADE_INICIAL;
+  montarLista(base.lat, base.lon);
+  if (cidade) escolherCidade(cidade, false);
+  // pergunta a localização; se for a primeira vez, ela decide a cidade
+  localizar(false);
+  // sem resposta da localização em 6 s na primeira visita: começa por Itu
+  setTimeout(() => { if (!cidade) escolherCidade(CIDADE_INICIAL); }, 6000);
+})();
 </script>
 </body>
 </html>
