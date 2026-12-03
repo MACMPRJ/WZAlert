@@ -6,8 +6,11 @@ e gera site/alertas.json para a página.
 Uso: python coletar.py
 Configuração: config.json
 """
+import csv
+import io
 import json
 import os
+import re
 import sys
 import time
 from datetime import datetime, timezone, timedelta
@@ -194,7 +197,10 @@ def processar(dados, geo):
     itens = []
     agora_ms = time.time() * 1000
 
+    tipos = set(CONFIG.get("tipos_waze", ["POLICE", "JAM"]))
     for a in dados.get("alerts", []):
+        if tipos and a.get("type") not in tipos:
+            continue
         cat = categoria_do_alerta(a)
         if cat is None:
             continue
@@ -244,6 +250,83 @@ def processar(dados, geo):
     return itens
 
 
+# ---------- Reports dos usuários (Google Forms -> planilha) ----------
+# A planilha é lida pelo link CSV guardado no segredo USUARIOS_CSV_URL.
+# Colunas esperadas (ordem do formulário): Carimbo de data/hora, Tipo, Endereço, Observação
+TIPOS_USUARIO = {
+    "trânsito": "Trânsito", "transito": "Trânsito",
+    "polícia": "Polícia", "policia": "Polícia",
+    "acidente": "Acidentes", "acidentes": "Acidentes",
+    "buraco na via": "Buraco na via", "buraco": "Buraco na via",
+    "alagamento": "Alagamento",
+    "via interditada": "Via interditada",
+}
+
+
+def _data_planilha(txt):
+    txt = (txt or "").strip()
+    m = re.match(r"(\d{1,2})/(\d{1,2})/(\d{4})[ ,T]+(\d{1,2}):(\d{2})(?::(\d{2}))?", txt)
+    if m:
+        d, mo, a, h, mi, se = m.groups()
+        return datetime(int(a), int(mo), int(d), int(h), int(mi), int(se or 0), tzinfo=BRT)
+    try:
+        dt = datetime.fromisoformat(txt.replace("Z", "+00:00"))
+        return dt if dt.tzinfo else dt.replace(tzinfo=BRT)
+    except Exception:
+        return None
+
+
+def ler_reports_usuarios():
+    url = os.environ.get("USUARIOS_CSV_URL")
+    if not url:
+        return []
+    try:
+        r = requests.get(url, timeout=30)
+        r.raise_for_status()
+        r.encoding = "utf-8"
+        linhas = list(csv.reader(io.StringIO(r.text)))
+    except Exception as e:
+        print("Aviso: não consegui ler a planilha de reports:", e)
+        return []
+    agora = datetime.now(BRT)
+    prazos = CONFIG.get("validade_reports_horas", {})
+    if not isinstance(prazos, dict):
+        prazos = {"padrao": prazos}
+    cidade = CONFIG.get("cidade_padrao", "")
+    itens = []
+    for row in linhas[1:]:
+        if len(row) < 3 or not row[2].strip():
+            continue
+        quando = _data_planilha(row[0])
+        tipo = TIPOS_USUARIO.get(row[1].strip().lower(), row[1].strip() or "Outros")
+        horas = prazos.get(tipo, prazos.get("padrao", 24))
+        if quando is None or agora - quando > timedelta(hours=horas):
+            continue
+        endereco = row[2].strip()
+        busca = endereco if not cidade or cidade.lower() in endereco.lower() else f"{endereco}, {cidade}"
+        itens.append({
+            "categoria": tipo,
+            "endereco": endereco,
+            "bairro": None,
+            "cidade": cidade or None,
+            "lat": None, "lon": None,
+            "busca": busca,
+            "detalhe": (row[3].strip() if len(row) > 3 and row[3].strip() else None),
+            "minutos_atras": int((agora - quando).total_seconds() // 60),
+        })
+    return itens
+
+
+def agrupar(itens):
+    grupos = {}
+    for it in itens:
+        grupos.setdefault(it["categoria"], []).append(it)
+    for lista in grupos.values():
+        lista.sort(key=lambda x: (-(x.get("nivel") or 0), x.get("minutos_atras") or 0))
+    ordenadas = sorted(grupos, key=lambda c: ORDEM.index(c) if c in ORDEM else len(ORDEM))
+    return {"total": len(itens), "categorias": [{"nome": c, "itens": grupos[c]} for c in ordenadas]}
+
+
 def main():
     cache = carregar_cache()
     geo = Geocodificador(cache, CONFIG.get("max_geocodificacoes_por_execucao", 80))
@@ -251,25 +334,21 @@ def main():
     dados = buscar_waze()
     itens = processar(dados, geo)
     salvar_cache(cache)
+    usuarios = ler_reports_usuarios()
 
-    grupos = {}
-    for it in itens:
-        grupos.setdefault(it["categoria"], []).append(it)
-    for lista in grupos.values():
-        lista.sort(key=lambda x: (-(x.get("nivel") or 0), x.get("minutos_atras") or 0))
-    ordenadas = sorted(grupos, key=lambda c: ORDEM.index(c) if c in ORDEM else len(ORDEM))
-
+    coletado = dados.get("coletado_em")
     saida = {
         "regiao": CONFIG.get("nome_regiao", ""),
-        "atualizado_em": (datetime.fromisoformat(dados["coletado_em"].replace("Z", "+00:00"))
+        "atualizado_em": (datetime.fromisoformat(coletado.replace("Z", "+00:00"))
                           .astimezone(BRT).isoformat(timespec="seconds")
-                          if dados.get("coletado_em") else datetime.now(BRT).isoformat(timespec="seconds")),
-        "total": len(itens),
-        "categorias": [{"nome": c, "itens": grupos[c]} for c in ordenadas],
+                          if coletado else datetime.now(BRT).isoformat(timespec="seconds")),
+        "gerado_em": datetime.now(BRT).isoformat(timespec="seconds"),
+        "waze": agrupar(itens),
+        "usuarios": agrupar(usuarios),
     }
     SAIDA.parent.mkdir(parents=True, exist_ok=True)
     SAIDA.write_text(json.dumps(saida, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"OK: {len(itens)} itens em {len(ordenadas)} categorias "
+    print(f"OK: {len(itens)} avisos do Waze, {len(usuarios)} reports de usuários "
           f"({geo.restantes} geocodificações sobrando)")
 
 
