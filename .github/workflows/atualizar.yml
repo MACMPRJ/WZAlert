@@ -3,7 +3,7 @@ name: Atualizar alertas
 on:
   schedule:
     - cron: "*/15 * * * *"   # a cada 15 min lê o último resultado do Apify (não gasta crédito)
-  workflow_dispatch:
+  workflow_dispatch:          # permite rodar manualmente pela aba Actions
 
 permissions:
   contents: read
@@ -29,6 +29,7 @@ jobs:
 
       - run: pip install requests
 
+      # Guarda os endereços já convertidos entre uma execução e outra
       - uses: actions/cache@v6
         with:
           path: cache
@@ -39,6 +40,7 @@ jobs:
         run: python coletar.py
         env:
           APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          USUARIOS_CSV_URL: ${{ secrets.USUARIOS_CSV_URL }}
 
       - uses: actions/configure-pages@v6
 
