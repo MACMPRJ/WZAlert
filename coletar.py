@@ -84,6 +84,8 @@ class Geocodificador:
         self.ultimo = 0.0
 
     def endereco(self, lat, lon):
+        if lat is None or lon is None:
+            return None
         chave = f"{lat:.4f},{lon:.4f}"  # ~10 m de precisão
         if chave in self.cache:
             return self.cache[chave]
@@ -153,11 +155,13 @@ def buscar_waze():
             pts = []
             for p in linha:
                 if isinstance(p, dict):
-                    pts.append({"x": p.get("x", p.get("lng", p.get("longitude"))),
-                                "y": p.get("y", p.get("lat", p.get("latitude")))})
+                    x = next((p[k] for k in ("x", "lng", "lon", "longitude") if p.get(k) is not None), None)
+                    y = next((p[k] for k in ("y", "lat", "latitude") if p.get(k) is not None), None)
+                    pts.append({"x": x, "y": y})
                 elif isinstance(p, (list, tuple)) and len(p) >= 2:
                     pts.append({"x": p[1], "y": p[0]} if abs(p[0]) < 30 else {"x": p[0], "y": p[1]})
-            if not pts and lat is not None:
+            pts = [q for q in pts if q["x"] is not None and q["y"] is not None]
+            if not pts and lat is not None and lon is not None:
                 pts = [{"x": lon, "y": lat}]
             jams.append({
                 "street": it.get("street"), "city": it.get("city"),
