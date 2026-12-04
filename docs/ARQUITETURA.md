@@ -450,6 +450,7 @@ Nada do app depende mais da conta pessoal do Google.
 | Ideia | Detalhe |
 |---|---|
 | Evitar reports duplicados | Ao reportar, verificar se já existe um report ativo do **mesmo tipo num raio de ~100 m**. Se existir, avisar "Já reportaram isso aqui" (com opção de confirmar o report existente em vez de criar outro). |
+| Compartilhar o app com amigos | Botão (ex.: no menu da conta) que abre o compartilhamento do celular (WhatsApp etc.) com uma mensagem e o link do app. |
 
 ### Pendente: apagar o sistema antigo da conta pessoal do Google
 
