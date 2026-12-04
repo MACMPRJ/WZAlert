@@ -43,7 +43,7 @@ Regras de funcionamento combinadas:
 | Tipos de aviso | Cada usuário escolhe o que vê em **⚙️ Tipos de aviso** (salvo na conta). |
 | Validade dos reports | Trânsito, Polícia, Acidentes: 3 h · Buraco, Alagamento, Via interditada: 48 h · Outros: 24 h. Nada fica guardado mais de 48 h. |
 
-**Instalar no celular (sem loja):** abrir o site e usar *Adicionar à tela inicial* (Android/Chrome: menu ⋮; iPhone/Safari: botão Compartilhar). O ícone do Avisa Aí aparece como um app e abre em tela cheia.
+**Instalar no celular (sem loja):** menu da conta (letra no canto) → **📲 Instalar app**. No Android/Chrome abre a instalação direto; no iPhone mostra o passo a passo (Safari → Compartilhar → *Adicionar à Tela de Início*). O botão some quando o app já está instalado. O ícone do Avisa Aí aparece como um app e abre em tela cheia.
 
 ---
 
@@ -200,6 +200,7 @@ avisa-ai/
 │   ├── index.html               a página inteira (HTML + CSS + JS)
 │   ├── cidades.txt              5.571 municípios: Nome|UF|lat|lon
 │   ├── manifest.webmanifest     nome/ícone quando "adicionado à tela inicial"
+│   ├── sw.js                    service worker mínimo (deixa o site instalável; sem cache)
 │   └── img/                     logo.svg e ícones PNG (32, 180, 192, 512)
 ├── supabase/
 │   ├── schema.sql               tabelas, funções, regras e limpeza do banco
@@ -443,6 +444,12 @@ Login com Google/Facebook: ainda não ativado (decisão: só e-mail por enquanto
 | Documentação e código do servidor no GitHub | Atualizados |
 
 Nada do app depende mais da conta pessoal do Google.
+
+### Ideias anotadas (ainda não feitas)
+
+| Ideia | Detalhe |
+|---|---|
+| Evitar reports duplicados | Ao reportar, verificar se já existe um report ativo do **mesmo tipo num raio de ~100 m**. Se existir, avisar "Já reportaram isso aqui" (com opção de confirmar o report existente em vez de criar outro). |
 
 ### Pendente: apagar o sistema antigo da conta pessoal do Google
 
