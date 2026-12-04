@@ -411,6 +411,7 @@ function localizar() {
       proximas = lista.map(c => ({ ...c, km: distKm(posicao.lat, posicao.lon, c.lat, c.lon) }))
                       .sort((a, b) => a.km - b.km).slice(0, QTD_PROXIMAS).sort(porNome);
       st.textContent = `As ${proximas.length} cidades mais próximas de você`;
+      $("sel-busca").placeholder = "Filtrar entre as cidades próximas";
     } catch (e) {
       st.textContent = "Não consegui carregar a lista de cidades. Tente de novo.";
     }
@@ -425,7 +426,10 @@ function localizar() {
 function listarCidades() {
   const q = norm($("sel-busca").value.trim());
   let lista = [];
-  if (q.length >= 2 && cidades) {
+  if (q && proximas) {
+    // com localização: a busca só filtra entre as cidades próximas
+    lista = proximas.filter(c => norm(c.nome).includes(q));
+  } else if (q.length >= 2 && cidades) {
     const comKm = c => posicao ? { ...c, km: distKm(posicao.lat, posicao.lon, c.lat, c.lon) } : c;
     const ordem = (a, b) => (norm(b.nome) === q) - (norm(a.nome) === q) ||
                             (posicao ? a.km - b.km : a.nome.length - b.nome.length);
@@ -443,7 +447,7 @@ function listarCidades() {
     li.addEventListener("click", () => escolherCidade(lista[+li.dataset.i])));
 }
 $("sel-busca").addEventListener("input", async () => {
-  if (!cidades) { try { await carregarCidades(); } catch (e) {} }
+  if (!cidades && !proximas) { try { await carregarCidades(); } catch (e) {} }
   listarCidades();
 });
 
