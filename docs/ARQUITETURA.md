@@ -1,7 +1,7 @@
 # Avisa Aí — Documentação técnica
 
 > Trânsito, polícia e alertas da sua cidade, com avisos do Waze e da comunidade.
-> Projeto piloto. Última revisão: dezembro de 2026.
+> Projeto piloto. Última revisão: 04/12/2026.
 
 ## Sumário
 
@@ -20,6 +20,8 @@
 13. [Operação: como fazer cada coisa](#13-operação-como-fazer-cada-coisa)
 14. [Problemas comuns](#14-problemas-comuns)
 15. [Histórico de decisões](#15-histórico-de-decisões)
+16. [Situação atual e pendências](#16-situação-atual-e-pendências)
+17. [Fontes de dados e publicação em lojas](#17-fontes-de-dados-e-publicação-em-lojas)
 
 ---
 
@@ -40,6 +42,8 @@ Regras de funcionamento combinadas:
 | Durante a atualização | Os blocos ficam acinzentados e travados até a coleta terminar. |
 | Tipos de aviso | Cada usuário escolhe o que vê em **⚙️ Tipos de aviso** (salvo na conta). |
 | Validade dos reports | Trânsito, Polícia, Acidentes: 3 h · Buraco, Alagamento, Via interditada: 48 h · Outros: 24 h. Nada fica guardado mais de 48 h. |
+
+**Instalar no celular (sem loja):** abrir o site e usar *Adicionar à tela inicial* (Android/Chrome: menu ⋮; iPhone/Safari: botão Compartilhar). O ícone do Avisa Aí aparece como um app e abre em tela cheia.
 
 ---
 
@@ -369,9 +373,11 @@ Login com Google/Facebook: ainda não ativado (decisão: só e-mail por enquanto
 |---|---|---|---|
 | GitHub Pages / Actions | Grátis (repositório público) | US$ 0 | — |
 | Supabase | Free | US$ 0 | 50 mil usuários ativos/mês, 500 MB de banco, 500 mil chamadas de Edge Function/mês; projeto pausa após 7 dias sem uso |
-| Apify | Starter | US$ 19/mês (vira crédito) | ~475 coletas/mês com o crédito; excedente cobrado até o limite de gasto |
+| Apify | Starter | Assinatura mensal (o valor vira crédito do mês) | ~US$ 0,04 por coleta. O crédito **não acumula**: o que sobra vence no fim do mês e a assinatura é cobrada de novo |
 | Gmail do app | Grátis | US$ 0 | ~500 e-mails/dia |
 | Photon (OpenStreetMap) | Público | US$ 0 | Uso moderado (por isso o cache) |
+
+> **Apify:** o limite de gasto padrão é igual ao crédito do plano. Mantido assim, quando o crédito acaba as coletas param até o mês virar, sem cobrança extra. Só há cobrança a mais se o limite for aumentado (console.apify.com → Billing → Limits). Para parar de pagar: cancelar a assinatura (volta ao plano grátis, US$ 5 de crédito/mês ≈ 125 coletas).
 
 > Atenção ao plano grátis do Supabase: se ninguém usar o app por 7 dias, o projeto é pausado e precisa ser reativado no painel.
 
@@ -420,3 +426,52 @@ Login com Google/Facebook: ainda não ativado (decisão: só e-mail por enquanto
 | 04/12/2026 | Nome **Avisa Aí**, logo, endereço `/avisa-ai`. Login por e-mail no Supabase com confirmação; e-mails pelo Gmail do app. |
 | 04/12/2026 | Cidade pelo GPS (20 mais próximas), salva na conta; coleta ao abrir e no Atualizar; tipos de aviso por usuário. |
 | 04/12/2026 | Servidor e dados migrados do Google (conta pessoal) para o Supabase; Waze passa a trazer todos os tipos. |
+| 04/12/2026 | Fonte de dados avaliada: mantido o Waze via Apify enquanto o app for um piloto privado (ver seção 17). |
+
+---
+
+## 16. Situação atual e pendências
+
+### Funcionando (04/12/2026)
+
+| Parte | Estado |
+|---|---|
+| Site https://macmprj.github.io/avisa-ai/ | No ar, usando o servidor do Supabase |
+| Login, cadastro e e-mails (Supabase + Gmail do app) | Funcionando |
+| Edge Function `api` (reports e coleta do Waze) | Publicada, com `APIFY_TOKEN` configurado |
+| Banco (tabelas, limpeza automática a cada hora) | Funcionando |
+| Documentação e código do servidor no GitHub | Atualizados |
+
+Nada do app depende mais da conta pessoal do Google.
+
+### Pendente: apagar o sistema antigo da conta pessoal do Google
+
+O piloto antigo (WZAlert) ainda existe na conta pessoal, **desligado do app** (não é mais usado por nada). Falta apagar:
+
+| O quê | Onde | Como |
+|---|---|---|
+| Projeto do Apps Script (servidor antigo) | https://script.google.com (logado na conta pessoal) | ⋮ ao lado do projeto → **Remover** |
+| Planilha dos reports antigos | https://drive.google.com | Botão direito → **Mover para a lixeira** |
+| Formulário antigo (já fechado) | https://drive.google.com | Botão direito → **Mover para a lixeira** |
+| Segredo antigo `USUARIOS_CSV_URL` (opcional) | GitHub → avisa-ai → Settings → Secrets and variables → Actions | Excluir |
+
+Depois de apagar, registrar a data no histórico (seção 15).
+
+---
+
+## 17. Fontes de dados e publicação em lojas
+
+**Hoje:** os reports do Waze vêm de um coletor **não oficial** (Apify). Serve para um piloto privado, mas pode ser recusado ou gerar problema com o Waze/Google se o app for publicado nas lojas.
+
+| Alternativa | O que traz | Observação |
+|---|---|---|
+| Waze for Cities (oficial, grátis) | Todos os alertas | Só para órgãos públicos e operadoras de vias; app particular não entra |
+| TomTom Traffic API / HERE Traffic API | Trânsito, acidentes, obras, vias fechadas | Têm faixa gratuita e permitem uso comercial. **Não têm polícia**; buraco e alagamento quase nunca |
+| Reports dos usuários (já existe) | Qualquer tipo, inclusive polícia | Depende de ter bastante gente usando na mesma cidade |
+
+**Caminho previsto se o app for para as lojas:** trocar o Apify por TomTom (ou HERE) para trânsito/acidentes/interdições e deixar polícia, buraco e alagamento por conta dos usuários. Isso também zera o custo do Apify.
+
+| Loja | Custo | Como |
+|---|---|---|
+| Google Play | Conta de desenvolvedor, cerca de US$ 25 uma única vez | Empacotar o site como app Android (ex.: PWABuilder); atualizar o site atualiza o app |
+| App Store | Conta da Apple, cerca de US$ 99/ano | A Apple costuma recusar apps que são só um site empacotado |
