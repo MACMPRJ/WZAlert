@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Avisa Aí</title>
+  <rect width="512" height="512" rx="112" fill="#0f1b2d"/>
+  <path d="M302.1 63.0A162 162 0 0 1 380.1 155.9" fill="none" stroke="#ffb020" stroke-width="22" stroke-linecap="round"/>
+  <path d="M338.3 26.2A212 212 0 0 1 422.6 126.6" fill="none" stroke="#ffb020" stroke-width="22" stroke-linecap="round" opacity=".5"/>
+  <path d="M226 86c-70 0-124 52-124 120 0 90 100 182 114 194a15 15 0 0 0 20 0c14-12 114-104 114-194 0-68-54-120-124-120z" fill="#ffb020"/>
+  <rect x="210" y="134" width="32" height="102" rx="16" fill="#0f1b2d"/>
+  <circle cx="226" cy="276" r="19" fill="#0f1b2d"/>
+</svg>
