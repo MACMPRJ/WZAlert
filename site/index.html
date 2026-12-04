@@ -554,7 +554,7 @@ let esperaInicio = null;
 
 // ---------- Tipos de aviso (preferência do usuário, salva na conta) ----------
 const TIPOS = {
-  waze: ["Trânsito", "Polícia"],
+  waze: ["Trânsito", "Polícia", "Acidentes", "Buraco na via", "Alagamento", "Via interditada", "Outros"],
   usuarios: ["Trânsito", "Polícia", "Acidentes", "Buraco na via", "Alagamento", "Via interditada", "Outros"]
 };
 let ocultos = { waze: [], usuarios: [] };   // guarda o que foi DESMARCADO, assim tipos novos aparecem por padrão
@@ -665,7 +665,7 @@ function render() {
   }
   if (!wazeInfo || (coletando && !waze?.total)) $("lista-waze").innerHTML = '<div class="carregando">Atualizando…</div>';
   else if ((wazeInfo.erro || wazeInfo.aviso === "sem_token") && !waze?.total) $("lista-waze").innerHTML = `<div class="erro">${esc(wazeInfo.erro || "Não consegui carregar os avisos do Waze agora.")}</div>`;
-  else renderLista("waze", waze, wazeInfo.coletado_em ? "Nenhum aviso de trânsito ou polícia na última coleta. 🎉"
+  else renderLista("waze", waze, wazeInfo.coletado_em ? "Nenhum aviso do Waze na última coleta. 🎉"
                                                      : "Ainda não há avisos do Waze.");
   if (!usuarios) $("lista-usuarios").innerHTML = '<div class="carregando">Carregando reports…</div>';
   else if (usuarios.erro) $("lista-usuarios").innerHTML = '<div class="erro">Não consegui carregar os reports. Tente de novo em instantes.</div>';
