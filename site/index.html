@@ -109,6 +109,9 @@
   .menu-conta .btn { width: 100%; }
   .menu-conta .btn + .btn { margin-top: 8px; }
   .pref-grupo { margin-top: 14px; }
+  /* Enquanto atualiza: lista apagada e travada */
+  .bloqueado { opacity: .45; filter: grayscale(1); pointer-events: none; user-select: none; transition: opacity .2s; }
+  .bloqueado summary::after { content: none; }
   .pref-grupo h4 { margin: 0 0 6px; font-size: 15px; }
   .folha label.pref-item { display: flex; margin: 0; font-weight: 500; align-items: center; gap: 10px; padding: 9px 2px; border-bottom: 1px solid var(--linha);
                font-size: 16px; cursor: pointer; }
@@ -506,8 +509,10 @@ async function api(acao, dados = {}) {
   return d;
 }
 
+let atualizandoUsuarios = false;
 async function carregarUsuarios() {
   const alvo = cidade;
+  atualizandoUsuarios = true; render();
   try {
     const d = await api("reports", { cidade: chaveCidade(alvo) });
     if (alvo !== cidade) return;
@@ -515,6 +520,7 @@ async function carregarUsuarios() {
   } catch (e) {
     if (alvo === cidade && !usuarios) usuarios = { erro: true };
   }
+  if (alvo === cidade) atualizandoUsuarios = false;
   render();
 }
 
@@ -658,6 +664,13 @@ function renderLista(chave, grupo, vazio) {
 function render() {
   statusWaze();
   statusUsuarios();
+  // durante a atualização os avisos ficam apagados e não abrem
+  const travaWaze = !!cidade && (coletando || !wazeInfo) && !!waze?.total;
+  const travaUsu = !!cidade && atualizandoUsuarios && !!usuarios?.total;
+  $("lista-waze").classList.toggle("bloqueado", travaWaze);
+  $("lista-usuarios").classList.toggle("bloqueado", travaUsu);
+  if (travaWaze) $("lista-waze").querySelectorAll("details[open]").forEach(d => d.open = false);
+  if (travaUsu) $("lista-usuarios").querySelectorAll("details[open]").forEach(d => d.open = false);
   if (!cidade) {
     const msg = '<div class="vazio">Escolha uma cidade para ver os avisos.</div>';
     $("lista-waze").innerHTML = msg; $("lista-usuarios").innerHTML = msg;
