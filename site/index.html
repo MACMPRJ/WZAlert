@@ -3,11 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#14161a">
+<meta name="theme-color" content="#0f1b2d">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Alertas">
+<meta name="apple-mobile-web-app-title" content="Avisa Aí">
 <meta name="mobile-web-app-capable" content="yes">
-<title>Alertas de trânsito</title>
+<title>Avisa Aí</title>
+<meta name="description" content="Avisa Aí: trânsito, polícia e alertas da sua cidade, com avisos do Waze e da comunidade.">
+<link rel="icon" type="image/svg+xml" href="img/logo.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
   :root {
     --bg: #f4f5f7; --card: #fff; --txt: #1b1d21; --sub: #6b7079; --linha: #e4e6ea;
@@ -85,6 +91,56 @@
   .sugestoes .s-bairro { font-size: 13px; color: var(--sub); }
   .folha .linha-btn { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
   .folha .aviso { font-size: 13px; color: var(--sub); margin-top: 10px; }
+  /* Marca / cabeçalho */
+  .marca-logo { width: 34px; height: 34px; border-radius: 9px; flex: none; }
+  .marca { flex: 1; min-width: 0; }
+  .marca-nome { font-size: 17px; font-weight: 800; letter-spacing: -.2px; line-height: 1.1; }
+  #titulo { font-size: 14px; font-weight: 600; color: var(--sub); background: none; border: 0; padding: 2px 0;
+            cursor: pointer; font-family: inherit; text-align: left; max-width: 100%; overflow: hidden;
+            text-overflow: ellipsis; white-space: nowrap; }
+  #conta { width: 38px; height: 38px; border-radius: 50%; border: 0; font-weight: 700; font-size: 15px; flex: none;
+           background: #ffb020; color: #0f1b2d; cursor: pointer; }
+  .menu-conta { position: fixed; z-index: 25; right: 12px; top: calc(62px + env(safe-area-inset-top));
+                background: var(--card); border: 1px solid var(--linha); border-radius: 14px; padding: 14px;
+                box-shadow: 0 8px 30px rgba(0,0,0,.25); min-width: 230px; display: none; }
+  .menu-conta.aberto { display: block; }
+  .menu-conta .nome { font-weight: 700; }
+  .menu-conta .email { font-size: 13px; color: var(--sub); margin-bottom: 12px; word-break: break-all; }
+  .menu-conta .btn { width: 100%; }
+
+  /* Login / cadastro */
+  #auth { position: fixed; inset: 0; z-index: 40; overflow-y: auto; display: none;
+          background: radial-gradient(1200px 600px at 50% -10%, #1d3253 0%, #0f1b2d 60%);
+          padding: calc(28px + env(safe-area-inset-top)) 16px calc(28px + env(safe-area-inset-bottom)); }
+  #auth.aberto { display: block; }
+  .auth-caixa { max-width: 400px; margin: 0 auto; }
+  .auth-marca { text-align: center; color: #fff; margin: 8px 0 22px; }
+  .auth-marca img { width: 84px; height: 84px; border-radius: 22px; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+  .auth-marca h1 { font-size: 30px; margin: 12px 0 4px; letter-spacing: -.5px; }
+  .auth-marca p { margin: 0; color: #b9c3d3; font-size: 15px; }
+  .auth-card { background: var(--card); color: var(--txt); border-radius: 18px; padding: 18px 16px;
+               box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+  .abas { display: flex; background: var(--bg); border-radius: 12px; padding: 4px; margin-bottom: 14px; }
+  .abas button { flex: 1; border: 0; background: none; padding: 9px; border-radius: 9px; font-size: 15px;
+                 font-weight: 600; color: var(--sub); cursor: pointer; font-family: inherit; }
+  .abas button.ativa { background: var(--card); color: var(--txt); box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+  .auth-card label { display: block; font-size: 14px; font-weight: 600; margin: 12px 0 6px; }
+  .auth-card input { width: 100%; padding: 12px; font-size: 16px; border-radius: 10px; border: 1px solid var(--linha);
+                     background: var(--bg); color: var(--txt); font-family: inherit; }
+  .auth-card .btn { width: 100%; margin-top: 16px; padding: 13px; font-size: 16px; }
+  .auth-card .btn-ok { background: #ffb020; color: #0f1b2d; }
+  .auth-link { display: block; text-align: center; margin-top: 12px; font-size: 14px; color: var(--acento);
+               background: none; border: 0; cursor: pointer; font-family: inherit; width: 100%; }
+  .auth-msg { font-size: 14px; border-radius: 10px; padding: 10px 12px; margin-top: 12px; display: none; }
+  .auth-msg.erro { display: block; background: rgba(218,54,51,.12); color: #d33; }
+  .auth-msg.ok { display: block; background: rgba(26,127,55,.12); color: var(--ok); }
+  .auth-dica { font-size: 13px; color: var(--sub); margin-top: 6px; }
+  .auth-centro { text-align: center; }
+  .auth-centro .grande { font-size: 44px; }
+  .auth-centro h2 { margin: 6px 0 8px; font-size: 20px; }
+  .auth-centro p { color: var(--sub); margin: 0 0 6px; }
+  .auth-rodape { text-align: center; color: #8d99ad; font-size: 12px; margin-top: 18px; }
+
   /* Seletor de cidade */
   #seletor { position: fixed; inset: 0; z-index: 30; display: none; align-items: center; justify-content: center;
              padding: calc(16px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom));
@@ -115,8 +171,13 @@
 <body>
 <header>
   <div class="topo">
-    <h1 id="titulo" title="Trocar cidade">Alertas <span class="seta">▾</span></h1>
+    <img class="marca-logo" src="img/logo.svg" alt="">
+    <div class="marca">
+      <div class="marca-nome">Avisa Aí</div>
+      <button id="titulo" type="button" title="Trocar cidade">Escolher cidade <span class="seta">▾</span></button>
+    </div>
     <button class="btn sec" id="atualizar" title="Atualizar">🔄 Atualizar</button>
+    <button id="conta" type="button" title="Minha conta" aria-label="Minha conta">?</button>
   </div>
   <input id="busca" type="search" placeholder="Filtrar por rua ou bairro" autocomplete="off">
 </header>
@@ -176,22 +237,91 @@
     <div class="sel-rodape" id="sel-rodape"><button class="btn sec" id="sel-fechar" type="button">Fechar</button></div>
   </div>
 </div>
+<div class="menu-conta" id="menu-conta">
+  <div class="nome" id="conta-nome"></div>
+  <div class="email" id="conta-email"></div>
+  <button class="btn sec" id="sair" type="button">Sair</button>
+</div>
+
+<div id="auth">
+  <div class="auth-caixa">
+    <div class="auth-marca">
+      <img src="img/logo.svg" alt="Avisa Aí">
+      <h1>Avisa Aí</h1>
+      <p>Trânsito, polícia e alertas da sua cidade</p>
+    </div>
+    <div class="auth-card">
+      <!-- Entrar / Criar conta -->
+      <div id="tela-acesso">
+        <div class="abas">
+          <button type="button" id="aba-entrar" class="ativa">Entrar</button>
+          <button type="button" id="aba-criar">Criar conta</button>
+        </div>
+        <form id="form-entrar" novalidate>
+          <label for="e-email">E-mail</label>
+          <input id="e-email" type="email" autocomplete="email" inputmode="email" required>
+          <label for="e-senha">Senha</label>
+          <input id="e-senha" type="password" autocomplete="current-password" required>
+          <button class="btn btn-ok" type="submit" id="btn-entrar">Entrar</button>
+          <button class="auth-link" type="button" id="link-esqueci">Esqueci minha senha</button>
+        </form>
+        <form id="form-criar" novalidate style="display:none">
+          <label for="c-nome">Nome completo</label>
+          <input id="c-nome" autocomplete="name" required>
+          <label for="c-email">E-mail</label>
+          <input id="c-email" type="email" autocomplete="email" inputmode="email" required>
+          <label for="c-senha">Senha</label>
+          <input id="c-senha" type="password" autocomplete="new-password" minlength="8" required>
+          <div class="auth-dica">Mínimo de 8 caracteres.</div>
+          <label for="c-senha2">Confirme a senha</label>
+          <input id="c-senha2" type="password" autocomplete="new-password" required>
+          <button class="btn btn-ok" type="submit" id="btn-criar">Criar conta</button>
+        </form>
+        <div class="auth-msg" id="auth-msg"></div>
+      </div>
+      <!-- Confirme seu e-mail -->
+      <div id="tela-confirme" class="auth-centro" style="display:none">
+        <div class="grande">📩</div>
+        <h2>Confirme seu e-mail</h2>
+        <p>Enviamos um link de confirmação para <b id="confirme-email"></b>.</p>
+        <p>Abra o e-mail e toque no link para ativar sua conta. Confira também a caixa de spam.</p>
+        <button class="btn sec" type="button" id="btn-reenviar">Reenviar e-mail</button>
+        <button class="auth-link" type="button" id="link-voltar1">Voltar para o login</button>
+        <div class="auth-msg" id="confirme-msg"></div>
+      </div>
+      <!-- Esqueci a senha -->
+      <form id="tela-esqueci" novalidate style="display:none">
+        <h2 style="margin:0 0 4px;font-size:20px">Recuperar senha</h2>
+        <p class="auth-dica" style="margin:0">Informe seu e-mail e enviaremos um link para criar uma senha nova.</p>
+        <label for="r-email">E-mail</label>
+        <input id="r-email" type="email" autocomplete="email" inputmode="email" required>
+        <button class="btn btn-ok" type="submit" id="btn-recuperar">Enviar link</button>
+        <button class="auth-link" type="button" id="link-voltar2">Voltar para o login</button>
+        <div class="auth-msg" id="esqueci-msg"></div>
+      </form>
+      <!-- Nova senha (depois do link de recuperação) -->
+      <form id="tela-nova-senha" novalidate style="display:none">
+        <h2 style="margin:0 0 4px;font-size:20px">Crie uma senha nova</h2>
+        <label for="n-senha">Nova senha</label>
+        <input id="n-senha" type="password" autocomplete="new-password" minlength="8" required>
+        <label for="n-senha2">Confirme a nova senha</label>
+        <input id="n-senha2" type="password" autocomplete="new-password" required>
+        <button class="btn btn-ok" type="submit" id="btn-nova-senha">Salvar senha</button>
+        <div class="auth-msg" id="nova-msg"></div>
+      </form>
+    </div>
+    <div class="auth-rodape">Avisa Aí · avisos do Waze e da comunidade</div>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 
 <script>
 // ---------- Configuração ----------
-// Formulário do Google que recebe os reports
-const FORM = {
-  action: "https://docs.google.com/forms/d/e/1FAIpQLSdQI0n9pD-BQCTAAKTxw33KAm7HrViz1JXONgnS0nrg273aug/formResponse",
-  tipo: "entry.789228631",
-  endereco: "entry.815929417",
-  obs: "entry.589356224",
-  bairro: "entry.1142939747",
-  lat: "entry.791250294",
-  lon: "entry.1728870845",
-  cidade: "entry.1789453937"
-};
-// App da Web do Google: devolve os reports ativos e os avisos do Waze de cada cidade
+// Login (Supabase). A chave "publishable/anon" é pública por natureza; a segurança fica nas regras do servidor.
+const SUPABASE_URL = "https://neuusuiagltbtfabmwyb.supabase.co";
+const SUPABASE_ANON = "sb_publishable_WN8XLXVnoyJk_tV67R6hjA_rUqp4MOL";
+const SITE_URL = location.origin + location.pathname;
+// Servidor (Google Apps Script): confere o login, devolve/grava reports e pede coletas do Waze
 const API = "https://script.google.com/macros/s/AKfycbychFDiLapsFMaRxLSN-Tc-G3GNGjFVUDjHMpjD3fNfn1NLB_p-R3op3WUCsGnCb5Br_g/exec";
 const QTD_PROXIMAS = 20;
 const ESPERA_COLETA_MS = 4000;      // de quanto em quanto tempo confere se a coleta pedida terminou
@@ -340,11 +470,22 @@ async function atualizarTudo() {
 $("atualizar").addEventListener("click", atualizarTudo);
 
 // ---------- Dados ----------
+// Toda chamada ao servidor vai por POST com o token do usuário logado (nunca na URL).
+async function api(acao, dados = {}) {
+  const { data } = await sb.auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) { mostrarAuth(); throw new Error("sem_sessao"); }
+  const r = await fetch(API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
+                               body: JSON.stringify({ acao, token, ...dados }) });
+  const d = await r.json();
+  if (d.erro_auth) { await sb.auth.signOut(); mostrarAuth("Sua sessão expirou. Entre de novo."); throw new Error("sessao"); }
+  return d;
+}
+
 async function carregarUsuarios() {
   const alvo = cidade;
   try {
-    const r = await fetch(`${API}?acao=reports&cidade=${encodeURIComponent(chaveCidade(alvo))}&t=${Date.now()}`);
-    const d = await r.json();
+    const d = await api("reports", { cidade: chaveCidade(alvo) });
     if (alvo !== cidade) return;
     usuarios = agrupar(d.itens || [], d.gerado_em);
   } catch (e) {
@@ -357,11 +498,10 @@ async function carregarUsuarios() {
 async function carregarWaze(pedirColeta) {
   const alvo = cidade;
   clearTimeout(esperaColeta);
-  const q = new URLSearchParams({ acao: "waze", cidade: chaveCidade(alvo), t: Date.now() });
-  if (pedirColeta) { q.set("coletar", "1"); q.set("lat", alvo.lat); q.set("lon", alvo.lon); }
+  const q = { cidade: chaveCidade(alvo) };
+  if (pedirColeta) Object.assign(q, { coletar: 1, lat: alvo.lat, lon: alvo.lon });
   try {
-    const r = await fetch(`${API}?${q}`);
-    const d = await r.json();
+    const d = await api("waze", q);
     if (alvo !== cidade) return;
     wazeInfo = d;
     waze = agrupar(d.itens || [], d.gerado_em);
@@ -431,7 +571,7 @@ function renderLista(chave, grupo, vazio) {
       <span class="ico">${ICONES[cat.nome] ?? "⚠️"}</span>${esc(cat.nome)}
       <span class="qtd">${itens.length}</span></summary><ul>`;
     for (const it of itens) {
-      const meta = [it.bairro, it.detalhe, tempo(idade(it)),
+      const meta = [it.bairro, it.detalhe, tempo(idade(it)), it.autor ? `por ${it.autor}` : null,
                     it.confirmacoes ? `👍 ${it.confirmacoes}` : null].filter(Boolean).join(" · ");
       html += `<li><div class="info"><div class="end">${esc(it.endereco)}</div>
         <div class="meta">${esc(meta)}</div></div>
@@ -481,25 +621,20 @@ $("form-report").addEventListener("submit", async ev => {
   ev.preventDefault();
   const end = campoEnd.value.trim();
   if (!end) return;
-  const corpo = new URLSearchParams();
-  corpo.append(FORM.tipo, $("f-tipo").value);
-  corpo.append(FORM.endereco, end);
-  corpo.append(FORM.obs, $("f-obs").value.trim());
-  corpo.append(FORM.cidade, chaveCidade(cidade));
+  const report = { tipo: $("f-tipo").value, endereco: end, obs: $("f-obs").value.trim(), cidade: chaveCidade(cidade) };
   if (escolhido && end.startsWith(escolhido.rua)) {
-    corpo.append(FORM.bairro, escolhido.bairro || "");
-    corpo.append(FORM.lat, String(escolhido.lat).replace(".", ","));
-    corpo.append(FORM.lon, String(escolhido.lon).replace(".", ","));
+    Object.assign(report, { bairro: escolhido.bairro || "", lat: escolhido.lat, lon: escolhido.lon });
   }
   const btn = $("enviar");
   btn.disabled = true; btn.textContent = "Enviando…";
   try {
-    await fetch(FORM.action, { method: "POST", mode: "no-cors", body: corpo });
+    const d = await api("report", report);
+    if (!d.ok) throw new Error(d.erro || "falhou");
     dlg.close();
     toast("Report enviado!");
-    setTimeout(carregarUsuarios, 1500);
+    carregarUsuarios();
   } catch (e) {
-    toast("Não consegui enviar. Verifique a internet e tente de novo.");
+    if (e.message !== "sem_sessao" && e.message !== "sessao") toast("Não consegui enviar. Verifique a internet e tente de novo.");
   } finally {
     btn.disabled = false; btn.textContent = "Enviar";
   }
@@ -553,11 +688,154 @@ async function buscarSugestoes(q) {
   }
 }
 
+// ---------- Login / cadastro ----------
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON, {
+  auth: { flowType: "implicit", persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+});
+let usuario = null, appIniciado = false;
+
+const TRADUZ = [
+  [/invalid login credentials/i, "E-mail ou senha incorretos."],
+  [/email not confirmed/i, "Você ainda não confirmou seu e-mail. Abra o link que enviamos."],
+  [/user already registered|already been registered/i, "Já existe uma conta com esse e-mail. Tente entrar."],
+  [/password should be at least/i, "A senha precisa ter pelo menos 8 caracteres."],
+  [/rate limit|too many|security purposes/i, "Muitas tentativas. Espere um pouco e tente de novo."],
+  [/unable to validate email|invalid format|invalid email/i, "E-mail inválido."],
+  [/same.*password|different from the old/i, "A nova senha precisa ser diferente da anterior."],
+  [/failed to fetch|network/i, "Sem conexão. Verifique a internet."]
+];
+const traduzir = e => { const m = String(e?.message || e || ""); return (TRADUZ.find(([r]) => r.test(m)) || [0, "Algo deu errado. Tente de novo."])[1]; };
+const msg = (id, texto, tipo = "erro") => { const el = $(id); el.className = "auth-msg " + (texto ? tipo : ""); el.textContent = texto || ""; };
+const emailValido = e => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+
+function telaAuth(qual) {
+  ["tela-acesso", "tela-confirme", "tela-esqueci", "tela-nova-senha"].forEach(id => $(id).style.display = id === qual ? "" : "none");
+}
+function aba(qual) {
+  $("aba-entrar").classList.toggle("ativa", qual === "entrar");
+  $("aba-criar").classList.toggle("ativa", qual === "criar");
+  $("form-entrar").style.display = qual === "entrar" ? "" : "none";
+  $("form-criar").style.display = qual === "criar" ? "" : "none";
+  msg("auth-msg", "");
+}
+function mostrarAuth(aviso) {
+  $("auth").classList.add("aberto");
+  $("menu-conta").classList.remove("aberto");
+  telaAuth("tela-acesso");
+  if (aviso) msg("auth-msg", aviso);
+}
+$("aba-entrar").addEventListener("click", () => aba("entrar"));
+$("aba-criar").addEventListener("click", () => aba("criar"));
+$("link-esqueci").addEventListener("click", () => { $("r-email").value = $("e-email").value; msg("esqueci-msg", ""); telaAuth("tela-esqueci"); });
+$("link-voltar1").addEventListener("click", () => { telaAuth("tela-acesso"); aba("entrar"); });
+$("link-voltar2").addEventListener("click", () => { telaAuth("tela-acesso"); aba("entrar"); });
+
+async function ocupado(btn, texto, fn) {
+  const orig = btn.textContent; btn.disabled = true; btn.textContent = texto;
+  try { await fn(); } finally { btn.disabled = false; btn.textContent = orig; }
+}
+
+$("form-entrar").addEventListener("submit", ev => { ev.preventDefault(); ocupado($("btn-entrar"), "Entrando…", async () => {
+  const email = $("e-email").value.trim(), senha = $("e-senha").value;
+  if (!emailValido(email) || !senha) return msg("auth-msg", "Preencha e-mail e senha.");
+  const { error } = await sb.auth.signInWithPassword({ email, password: senha });
+  if (error) {
+    msg("auth-msg", traduzir(error));
+    if (/not confirmed/i.test(error.message)) { $("confirme-email").textContent = email; msg("confirme-msg", ""); telaAuth("tela-confirme"); }
+  }
+}); });
+
+$("form-criar").addEventListener("submit", ev => { ev.preventDefault(); ocupado($("btn-criar"), "Criando…", async () => {
+  const nome = $("c-nome").value.trim().replace(/\s+/g, " "), email = $("c-email").value.trim();
+  const senha = $("c-senha").value, senha2 = $("c-senha2").value;
+  if (nome.split(" ").length < 2) return msg("auth-msg", "Informe seu nome completo (nome e sobrenome).");
+  if (!emailValido(email)) return msg("auth-msg", "E-mail inválido.");
+  if (senha.length < 8) return msg("auth-msg", "A senha precisa ter pelo menos 8 caracteres.");
+  if (senha !== senha2) return msg("auth-msg", "As senhas não conferem.");
+  const { data, error } = await sb.auth.signUp({ email, password: senha,
+    options: { data: { full_name: nome }, emailRedirectTo: SITE_URL } });
+  if (error) return msg("auth-msg", traduzir(error));
+  // Conta que já existe volta sem identidades (o Supabase não revela isso por segurança)
+  if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    return msg("auth-msg", "Já existe uma conta com esse e-mail. Tente entrar ou recuperar a senha.");
+  }
+  if (data.session) return; // confirmação desligada: já entra
+  $("confirme-email").textContent = email; msg("confirme-msg", ""); telaAuth("tela-confirme");
+}); });
+
+$("btn-reenviar").addEventListener("click", () => ocupado($("btn-reenviar"), "Enviando…", async () => {
+  const email = $("confirme-email").textContent;
+  const { error } = await sb.auth.resend({ type: "signup", email, options: { emailRedirectTo: SITE_URL } });
+  msg("confirme-msg", error ? traduzir(error) : "E-mail reenviado. Confira sua caixa de entrada.", error ? "erro" : "ok");
+}));
+
+$("tela-esqueci").addEventListener("submit", ev => { ev.preventDefault(); ocupado($("btn-recuperar"), "Enviando…", async () => {
+  const email = $("r-email").value.trim();
+  if (!emailValido(email)) return msg("esqueci-msg", "E-mail inválido.");
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: SITE_URL });
+  msg("esqueci-msg", error ? traduzir(error) : "Se houver uma conta com esse e-mail, você vai receber o link em instantes.", error ? "erro" : "ok");
+}); });
+
+$("tela-nova-senha").addEventListener("submit", ev => { ev.preventDefault(); ocupado($("btn-nova-senha"), "Salvando…", async () => {
+  const s1 = $("n-senha").value, s2 = $("n-senha2").value;
+  if (s1.length < 8) return msg("nova-msg", "A senha precisa ter pelo menos 8 caracteres.");
+  if (s1 !== s2) return msg("nova-msg", "As senhas não conferem.");
+  const { error } = await sb.auth.updateUser({ password: s1 });
+  if (error) return msg("nova-msg", traduzir(error));
+  recuperando = false;
+  toast("Senha alterada!");
+  entrarNoApp();
+}); });
+
+// Conta / sair
+$("conta").addEventListener("click", ev => { ev.stopPropagation(); $("menu-conta").classList.toggle("aberto"); });
+document.addEventListener("click", ev => { if (!$("menu-conta").contains(ev.target)) $("menu-conta").classList.remove("aberto"); });
+$("sair").addEventListener("click", async () => {
+  await sb.auth.signOut();
+  cidade = null; waze = usuarios = wazeInfo = null; clearTimeout(esperaColeta); coletando = false;
+  $("titulo").innerHTML = 'Escolher cidade <span class="seta">▾</span>';
+  fecharSeletor(); render(); aba("entrar"); mostrarAuth();
+});
+
+function entrarNoApp() {
+  const m = usuario?.user_metadata || {};
+  const nome = m.full_name || m.name || usuario?.email || "";
+  $("conta").textContent = (nome.trim()[0] || "?").toUpperCase();
+  $("conta-nome").textContent = nome;
+  $("conta-email").textContent = usuario?.email || "";
+  $("auth").classList.remove("aberto");
+  if (!appIniciado) { appIniciado = true; render(); abrirSeletor(); }
+}
+
+let recuperando = /type=recovery/.test(location.hash);
+sb.auth.onAuthStateChange((evento, sessao) => {
+  usuario = sessao?.user || null;
+  if (evento === "PASSWORD_RECOVERY") { recuperando = true; }
+  if (recuperando && usuario) { $("auth").classList.add("aberto"); msg("nova-msg", ""); telaAuth("tela-nova-senha"); return; }
+  if (usuario) {
+    if (/access_token|type=signup/.test(location.hash)) {
+      history.replaceState(null, "", SITE_URL);
+      if (evento === "SIGNED_IN") toast("E-mail confirmado! Bem-vindo(a) ao Avisa Aí.");
+    }
+    entrarNoApp();
+  } else if (evento !== "TOKEN_REFRESHED") {
+    appIniciado = false;
+    mostrarAuth();
+  }
+});
+
+// Link de confirmação expirado ou inválido
+if (/error_code=|error=/.test(location.hash)) {
+  const p = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null, "", SITE_URL);
+  mostrarAuth(/expired/i.test(p.get("error_code") || p.get("error_description") || "")
+    ? "Esse link expirou. Entre com seu e-mail e senha para receber um novo." : "Link inválido. Tente de novo.");
+}
+
 // ---------- Início ----------
-// Ao abrir: não coleta nada, só mostra a escolha da cidade.
+// Ao abrir: exige login; depois mostra a escolha da cidade (sem coletar nada).
 $("busca").addEventListener("input", render);
 render();
-abrirSeletor();
 </script>
 </body>
 </html>
