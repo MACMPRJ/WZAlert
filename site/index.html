@@ -393,9 +393,9 @@ function statusWaze() {
   const el = $("status-waze");
   el.className = "status";
   if (!cidade) { el.textContent = ""; return; }
-  if (!wazeInfo) { el.textContent = "pedindo coleta…"; return; }
+  if (!wazeInfo) { el.textContent = "atualizando…"; return; }
   if (wazeInfo.aviso === "sem_token") { el.textContent = "indisponível no momento"; return; }
-  if (coletando) { el.textContent = "⏳ coletando avisos novos do Waze…"; return; }
+  if (coletando) { el.textContent = "atualizando…"; return; }
   if (!wazeInfo.coletado_em) { el.textContent = wazeInfo.erro ? "não consegui coletar agora" : "sem dados ainda"; return; }
   const quando = new Date(wazeInfo.coletado_em);
   const min = Math.round((Date.now() - quando) / 60000);
@@ -454,7 +454,7 @@ function render() {
     $("lista-waze").innerHTML = msg; $("lista-usuarios").innerHTML = msg;
     return;
   }
-  if (!wazeInfo || (coletando && !waze?.total)) $("lista-waze").innerHTML = '<div class="carregando">Coletando avisos do Waze… leva 1 a 2 minutos</div>';
+  if (!wazeInfo || (coletando && !waze?.total)) $("lista-waze").innerHTML = '<div class="carregando">Atualizando…</div>';
   else if ((wazeInfo.erro || wazeInfo.aviso === "sem_token") && !waze?.total) $("lista-waze").innerHTML = `<div class="erro">${esc(wazeInfo.erro || "Não consegui carregar os avisos do Waze agora.")}</div>`;
   else renderLista("waze", waze, wazeInfo.coletado_em ? "Nenhum aviso de trânsito ou polícia na última coleta. 🎉"
                                                      : "Ainda não há avisos do Waze.");
