@@ -260,10 +260,18 @@
     </div>
   </form>
 </dialog>
+<dialog id="dlg-instalar">
+  <form class="folha" method="dialog">
+    <h3>Instalar o Avisa Aí</h3>
+    <div id="instalar-passos" class="auth-dica" style="margin:0"></div>
+    <div class="linha-btn"><button type="submit" class="btn">Entendi</button></div>
+  </form>
+</dialog>
 <div class="menu-conta" id="menu-conta">
   <div class="nome" id="conta-nome"></div>
   <div class="email" id="conta-email"></div>
   <button class="btn sec" id="abrir-prefs" type="button">⚙️ Tipos de aviso</button>
+  <button class="btn sec" id="instalar" type="button">📲 Instalar app</button>
   <button class="btn sec" id="sair" type="button">Sair</button>
 </div>
 
@@ -878,6 +886,31 @@ $("tela-nova-senha").addEventListener("submit", ev => { ev.preventDefault(); ocu
   toast("Senha alterada!");
   entrarNoApp();
 }); });
+
+// ---------- Instalar como app ----------
+// Android/Chrome: o navegador avisa (beforeinstallprompt) e o botão abre a instalação de verdade.
+// iPhone e outros navegadores: não há instalação automática, então mostramos o passo a passo.
+let pedidoInstalar = null;
+const jaInstalado = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const ehIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+addEventListener("beforeinstallprompt", ev => { ev.preventDefault(); pedidoInstalar = ev; });
+addEventListener("appinstalled", () => { pedidoInstalar = null; $("instalar").hidden = true; toast("Avisa Aí instalado!"); });
+$("instalar").hidden = jaInstalado();
+$("instalar").addEventListener("click", async () => {
+  $("menu-conta").classList.remove("aberto");
+  if (pedidoInstalar) {
+    pedidoInstalar.prompt();
+    const { outcome } = await pedidoInstalar.userChoice;
+    pedidoInstalar = null;
+    if (outcome === "accepted") $("instalar").hidden = true;
+    return;
+  }
+  $("instalar-passos").innerHTML = ehIOS
+    ? "No Safari, toque no botão <b>Compartilhar</b> (o quadrado com a seta para cima) e depois em <b>Adicionar à Tela de Início</b>.<br><br>Se estiver em outro navegador, abra este site no Safari primeiro."
+    : "Toque no menu <b>⋮</b> do navegador e escolha <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.<br><br>Funciona melhor no Chrome.";
+  $("dlg-instalar").showModal();
+});
 
 // Conta / sair
 $("conta").addEventListener("click", ev => { ev.stopPropagation(); $("menu-conta").classList.toggle("aberto"); });
