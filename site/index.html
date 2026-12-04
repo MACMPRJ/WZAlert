@@ -107,6 +107,14 @@
   .menu-conta .nome { font-weight: 700; }
   .menu-conta .email { font-size: 13px; color: var(--sub); margin-bottom: 12px; word-break: break-all; }
   .menu-conta .btn { width: 100%; }
+  .menu-conta .btn + .btn { margin-top: 8px; }
+  .pref-grupo { margin-top: 14px; }
+  .pref-grupo h4 { margin: 0 0 6px; font-size: 15px; }
+  .folha label.pref-item { display: flex; margin: 0; font-weight: 500; align-items: center; gap: 10px; padding: 9px 2px; border-bottom: 1px solid var(--linha);
+               font-size: 16px; cursor: pointer; }
+  .folha label.pref-item:last-child { border-bottom: 0; }
+  .folha .pref-item input { width: 20px; height: 20px; margin: 0; padding: 0; accent-color: var(--acento); flex: none; }
+  .pref-item .ico { width: 24px; text-align: center; }
 
   /* Login / cadastro */
   #auth { position: fixed; inset: 0; z-index: 40; overflow-y: auto; display: none;
@@ -237,9 +245,22 @@
     <div class="sel-rodape" id="sel-rodape"><button class="btn sec" id="sel-fechar" type="button">Fechar</button></div>
   </div>
 </div>
+<dialog id="dlg-prefs">
+  <form class="folha" id="form-prefs" method="dialog">
+    <h3>Tipos de aviso</h3>
+    <div class="auth-dica" style="margin:0">Escolha o que você quer ver. Vale para este e para os seus outros aparelhos.</div>
+    <div class="pref-grupo"><h4>📡 Reports do Waze</h4><div id="prefs-waze"></div></div>
+    <div class="pref-grupo"><h4>🙋 Reports dos usuários</h4><div id="prefs-usuarios"></div></div>
+    <div class="linha-btn">
+      <button type="button" class="btn sec" id="prefs-cancelar">Cancelar</button>
+      <button type="submit" class="btn" id="prefs-salvar">Salvar</button>
+    </div>
+  </form>
+</dialog>
 <div class="menu-conta" id="menu-conta">
   <div class="nome" id="conta-nome"></div>
   <div class="email" id="conta-email"></div>
+  <button class="btn sec" id="abrir-prefs" type="button">⚙️ Tipos de aviso</button>
   <button class="btn sec" id="sair" type="button">Sair</button>
 </div>
 
@@ -332,8 +353,7 @@ const ICONES = {
   "Via interditada": "⛔", "Polícia": "👮", "Outros": "📝"
 };
 const ORDEM = ["Trânsito", "Acidentes", "Buraco na via", "Alagamento", "Via interditada", "Polícia", "Outros"];
-const abertas = new Set(["waze|Trânsito", "waze|Polícia", "usuarios|Trânsito", "usuarios|Polícia",
-                         "usuarios|Buraco na via", "usuarios|Acidentes", "usuarios|Alagamento"]);
+const abertas = new Set();   // todas as categorias começam fechadas
 
 let cidade = null;         // {nome, uf, lat, lon}
 let waze = null, usuarios = null, wazeInfo = null;
@@ -532,6 +552,46 @@ async function carregarWaze(pedirColeta) {
 }
 let esperaInicio = null;
 
+// ---------- Tipos de aviso (preferência do usuário, salva na conta) ----------
+const TIPOS = {
+  waze: ["Trânsito", "Polícia"],
+  usuarios: ["Trânsito", "Polícia", "Acidentes", "Buraco na via", "Alagamento", "Via interditada", "Outros"]
+};
+let ocultos = { waze: [], usuarios: [] };   // guarda o que foi DESMARCADO, assim tipos novos aparecem por padrão
+const visivel = (chave, cat) => !ocultos[chave].includes(cat);
+function contar(chave, grupo) {
+  let vis = 0, oc = 0;
+  for (const c of grupo?.categorias || []) (visivel(chave, c.nome) ? (vis += c.itens.length) : (oc += c.itens.length));
+  return { vis, esc: oc };
+}
+function carregarPrefs() {
+  const p = usuario?.user_metadata?.tipos_ocultos;
+  ocultos = { waze: Array.isArray(p?.waze) ? p.waze : [], usuarios: Array.isArray(p?.usuarios) ? p.usuarios : [] };
+}
+function abrirPrefs() {
+  $("menu-conta").classList.remove("aberto");
+  for (const chave of ["waze", "usuarios"]) {
+    $(`prefs-${chave}`).innerHTML = TIPOS[chave].map(t =>
+      `<label class="pref-item"><input type="checkbox" value="${esc(t)}" ${visivel(chave, t) ? "checked" : ""}>
+         <span class="ico">${ICONES[t] ?? "⚠️"}</span>${esc(t)}</label>`).join("");
+  }
+  $("dlg-prefs").showModal();
+}
+$("abrir-prefs").addEventListener("click", abrirPrefs);
+$("prefs-cancelar").addEventListener("click", () => $("dlg-prefs").close());
+$("form-prefs").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const novo = {};
+  for (const chave of ["waze", "usuarios"]) {
+    novo[chave] = [...$(`prefs-${chave}`).querySelectorAll("input")].filter(i => !i.checked).map(i => i.value);
+  }
+  ocultos = novo;
+  $("dlg-prefs").close();
+  render();
+  const { error } = await sb.auth.updateUser({ data: { tipos_ocultos: novo } });
+  toast(error ? "Filtro aplicado, mas não consegui salvar na sua conta." : "Tipos de aviso salvos");
+});
+
 // ---------- Tela ----------
 function statusWaze() {
   const el = $("status-waze");
@@ -545,14 +605,16 @@ function statusWaze() {
   const min = Math.round((Date.now() - quando) / 60000);
   const hora = quando.toLocaleString("pt-BR", { hour: "2-digit", minute: "2-digit",
     day: min > 720 ? "2-digit" : undefined, month: min > 720 ? "2-digit" : undefined });
-  const n = waze?.total ?? 0;
-  el.textContent = `${n} ${n === 1 ? "aviso" : "avisos"} · coletado às ${hora}` + (wazeInfo.erro ? " · coleta nova falhou" : "");
+  const { vis: n, esc: oc } = contar("waze", waze);
+  el.textContent = `${n} ${n === 1 ? "aviso" : "avisos"}` + (oc ? ` (+${oc} ocultos)` : "") +
+                   ` · coletado às ${hora}` + (wazeInfo.erro ? " · coleta nova falhou" : "");
   if (wazeInfo.erro) el.className = "status velho";
 }
 
 function statusUsuarios() {
-  const n = usuarios?.total ?? 0;
-  $("status-usuarios").textContent = usuarios && !usuarios.erro ? `${n} ${n === 1 ? "report ativo" : "reports ativos"}` : "";
+  const { vis: n, esc: oc } = contar("usuarios", usuarios);
+  $("status-usuarios").textContent = usuarios && !usuarios.erro
+    ? `${n} ${n === 1 ? "report ativo" : "reports ativos"}` + (oc ? ` (+${oc} ocultos)` : "") : "";
 }
 
 function linkMapa(it) {
@@ -566,6 +628,7 @@ function renderLista(chave, grupo, vazio) {
   const filtro = norm($("busca").value.trim());
   let html = "";
   for (const cat of grupo.categorias) {
+    if (!visivel(chave, cat.nome)) continue;
     const itens = cat.itens.filter(it => !filtro ||
       norm(`${it.endereco} ${it.bairro ?? ""} ${it.detalhe ?? ""}`).includes(filtro));
     if (!itens.length) continue;
@@ -583,7 +646,9 @@ function renderLista(chave, grupo, vazio) {
     }
     html += "</ul></details>";
   }
-  alvo.innerHTML = html || `<div class="vazio">${filtro ? "Nada encontrado com esse filtro." : vazio}</div>`;
+  const algumOculto = grupo.categorias.some(c => !visivel(chave, c.nome));
+  alvo.innerHTML = html || `<div class="vazio">${filtro ? "Nada encontrado com esse filtro."
+    : algumOculto ? "Nada nos tipos que você escolheu. Ajuste em ⚙️ Tipos de aviso." : vazio}</div>`;
   alvo.querySelectorAll("details").forEach(d => d.addEventListener("toggle", () => {
     if (filtro) return;
     d.open ? abertas.add(d.dataset.id) : abertas.delete(d.dataset.id);
@@ -802,6 +867,7 @@ $("sair").addEventListener("click", async () => {
 });
 
 function entrarNoApp() {
+  carregarPrefs();
   const m = usuario?.user_metadata || {};
   const nome = m.full_name || m.name || usuario?.email || "";
   $("conta").textContent = (nome.trim()[0] || "?").toUpperCase();
