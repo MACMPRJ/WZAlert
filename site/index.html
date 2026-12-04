@@ -898,7 +898,7 @@ function entrarNoApp() {
   if (!appIniciado) {
     appIniciado = true;
     const salva = m.cidade;
-    if (salva && salva.nome && salva.uf && isFinite(salva.lat) && isFinite(salva.lon)) definirCidade(salva, false);
+    if (salva && salva.nome && salva.uf && isFinite(salva.lat) && isFinite(salva.lon)) definirCidade(salva, true);   // abre já coletando
     else { render(); abrirSeletor(); }   // primeira vez: escolhe a cidade
   }
 }
