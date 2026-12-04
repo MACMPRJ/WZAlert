@@ -345,8 +345,9 @@
 const SUPABASE_URL = "https://neuusuiagltbtfabmwyb.supabase.co";
 const SUPABASE_ANON = "sb_publishable_WN8XLXVnoyJk_tV67R6hjA_rUqp4MOL";
 const SITE_URL = location.origin + location.pathname;
-// Servidor (Google Apps Script): confere o login, devolve/grava reports e pede coletas do Waze
-const API = "https://script.google.com/macros/s/AKfycbychFDiLapsFMaRxLSN-Tc-G3GNGjFVUDjHMpjD3fNfn1NLB_p-R3op3WUCsGnCb5Br_g/exec";
+// Servidor: Edge Function "api" do Supabase (supabase/functions/api/index.ts).
+// Confere o login, devolve/grava reports e pede as coletas do Waze ao Apify.
+const API = `${SUPABASE_URL}/functions/v1/api`;
 const QTD_PROXIMAS = 20;
 const ESPERA_COLETA_MS = 4000;      // de quanto em quanto tempo confere se a coleta pedida terminou
 const LIMITE_COLETA_MS = 5 * 60000; // desiste de esperar depois disso
@@ -505,13 +506,14 @@ async function atualizarTudo() {
 $("atualizar").addEventListener("click", atualizarTudo);
 
 // ---------- Dados ----------
-// Toda chamada ao servidor vai por POST com o token do usuário logado (nunca na URL).
+// Toda chamada ao servidor vai por POST com o token do usuário logado no cabeçalho (nunca na URL).
 async function api(acao, dados = {}) {
   const { data } = await sb.auth.getSession();
   const token = data.session?.access_token;
   if (!token) { mostrarAuth(); throw new Error("sem_sessao"); }
-  const r = await fetch(API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
-                               body: JSON.stringify({ acao, token, ...dados }) });
+  const r = await fetch(API, { method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}`, "apikey": SUPABASE_ANON },
+    body: JSON.stringify({ acao, ...dados }) });
   const d = await r.json();
   if (d.erro_auth) { await sb.auth.signOut(); mostrarAuth("Sua sessão expirou. Entre de novo."); throw new Error("sessao"); }
   return d;
