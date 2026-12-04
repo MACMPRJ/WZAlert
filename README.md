@@ -1,48 +1,19 @@
-# Alertas do Waze no celular
+# Avisa Aí
 
-Página que mostra os alertas ativos do Waze numa região (trânsito, acidentes, buracos, alagamentos…),
-agrupados por tipo. Atualiza sozinha a cada ~10 minutos pelo GitHub Actions e fica publicada no GitHub Pages.
+Trânsito, polícia e alertas da sua cidade, com avisos do Waze e da comunidade.
 
-## Passo a passo
+**Site:** https://macmprj.github.io/avisa-ai/
 
-1. Crie uma conta em github.com (se ainda não tiver).
-2. Crie um repositório **público** chamado `alertas` (botão "New repository").
-3. Clique em "uploading an existing file" e arraste **todo o conteúdo** desta pasta
-   (incluindo a pasta `.github`). Clique em "Commit changes".
-   - Dica: no Windows a pasta `.github` pode ficar oculta. Se o upload não pegar ela,
-     crie manualmente o arquivo `.github/workflows/atualizar.yml` pelo botão "Add file > Create new file"
-     e cole o conteúdo.
-4. Vá em **Settings > Pages** e, em "Source", escolha **GitHub Actions**.
-5. Edite o `config.json` (lápis no GitHub) com a sua região — veja abaixo.
-6. Vá na aba **Actions**, abra "Atualizar alertas" e clique em **Run workflow**.
-   Em 1–2 minutos deve ficar verde.
-7. Abra `https://SEU-USUARIO.github.io/alertas` no celular e use
-   "Adicionar à tela inicial" (Safari: botão compartilhar; Chrome: menu ⋮).
-   Mande o mesmo link para quem mais for usar.
+## Como funciona
 
-## Definir a região (config.json)
+- **Login (Supabase):** cadastro com nome completo, e-mail e senha, com confirmação por e-mail. Só quem confirmou o e-mail consegue usar o app.
+- **Página (GitHub Pages, pasta `site/`):** ao entrar, a pessoa escolhe a cidade (as 20 mais próximas pelo GPS, ou buscando pelo nome). A coleta do Waze acontece ao escolher a cidade e no botão 🔄 Atualizar.
+- **Servidor (Google Apps Script, pasta `apps-script/`):** confere o login de cada chamada, grava e lê os reports dos usuários numa planilha privada e pede as coletas do Waze ao Apify.
+- **Waze (Apify):** uma coleta por cidade, sob demanda. Há um teto de coletas por dia.
 
-`top`/`bottom` são as latitudes norte/sul e `left`/`right` as longitudes oeste/leste.
-Jeito fácil: abra http://bboxfinder.com, desenhe um retângulo na sua área e copie os 4 números
-(a ordem lá é: left, bottom, right, top).
+## Segurança
 
-Use áreas de bairro/cidade. Áreas muito grandes fazem o Waze devolver os dados cortados.
-
-Outras opções:
-- `incluir_transito`: mostra lentidões (true/false)
-- `nivel_minimo_transito`: de 1 (leve) a 5 (parado). Padrão 3.
-- `max_geocodificacoes_por_execucao`: quantos endereços novos converter por rodada (1 por segundo).
-
-## Se der erro
-
-- **Ação vermelha com "Não consegui buscar os dados do Waze"**: o Waze bloqueou os servidores do GitHub.
-  Nesse caso a solução é rodar o `coletar.py` num PC/Raspberry em casa (plano B).
-- **A página mostra "dados antigos"**: a última atualização falhou; a página mantém a versão anterior.
-- O GitHub desativa agendamentos de repositórios sem atividade por 60 dias.
-  Se parar, vá em Actions e clique em "Enable workflow".
-
-## Observações
-
-- O número da casa vem do OpenStreetMap e é aproximado; quando não existe, aparece só a rua.
-- Fonte não oficial (mapa ao vivo do Waze): pode mudar sem aviso. Uso pessoal.
-- Repositório público = qualquer pessoa com o link consegue ver a página.
+- Nenhuma senha ou chave secreta fica neste repositório. O token do Apify fica só nas propriedades do Apps Script.
+- A chave "publishable" do Supabase que aparece na página é pública por natureza.
+- Reports passam pelo servidor, com limite diário por usuário.
+- Reports somem sozinhos: trânsito, polícia e acidente em 3 h; buraco, alagamento e interdição em 48 h; o resto em 24 h. Nada fica guardado por mais de 48 h.
