@@ -478,13 +478,21 @@ function escolherCidade(c) {
   fecharSeletor();
   const mesma = cidade && c.nome === cidade.nome && c.uf === cidade.uf;
   if (mesma) return;
-  cidade = { nome: c.nome, uf: c.uf, lat: c.lat, lon: c.lon };
-  document.title = `Alertas · ${cidade.nome}`;
+  definirCidade(c, true);
+  // guarda na conta: nas próximas vezes o app já abre nessa cidade
+  sb.auth.updateUser({ data: { cidade: { nome: c.nome, uf: c.uf, lat: c.lat, lon: c.lon } } }).catch(() => {});
+}
+
+// coletar=false: abre com a última coleta que existe (sem gastar); o 🔄 Atualizar pede uma nova
+function definirCidade(c, coletar) {
+  cidade = { nome: c.nome, uf: c.uf, lat: +c.lat, lon: +c.lon };
+  document.title = `Avisa Aí · ${cidade.nome}`;
   $("titulo").innerHTML = `${esc(cidade.nome)} <span class="seta">▾</span>`;
   waze = usuarios = wazeInfo = null;
   clearTimeout(esperaColeta); coletando = false;
   render();
-  atualizarTudo();
+  if (coletar) atualizarTudo();
+  else { carregarUsuarios(); carregarWaze(false); }
 }
 
 async function atualizarTudo() {
@@ -887,7 +895,12 @@ function entrarNoApp() {
   $("conta-nome").textContent = nome;
   $("conta-email").textContent = usuario?.email || "";
   $("auth").classList.remove("aberto");
-  if (!appIniciado) { appIniciado = true; render(); abrirSeletor(); }
+  if (!appIniciado) {
+    appIniciado = true;
+    const salva = m.cidade;
+    if (salva && salva.nome && salva.uf && isFinite(salva.lat) && isFinite(salva.lon)) definirCidade(salva, false);
+    else { render(); abrirSeletor(); }   // primeira vez: escolhe a cidade
+  }
 }
 
 let recuperando = /type=recovery/.test(location.hash);
