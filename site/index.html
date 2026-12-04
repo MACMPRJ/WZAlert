@@ -85,6 +85,28 @@
   .sugestoes .s-bairro { font-size: 13px; color: var(--sub); }
   .folha .linha-btn { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
   .folha .aviso { font-size: 13px; color: var(--sub); margin-top: 10px; }
+  /* Seletor de cidade */
+  #seletor { position: fixed; inset: 0; z-index: 30; display: none; align-items: center; justify-content: center;
+             padding: calc(16px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom));
+             background: rgba(10,12,16,.35); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+  #seletor.aberto { display: flex; }
+  .sel-caixa { background: var(--card); color: var(--txt); border: 1px solid var(--linha); border-radius: 18px;
+               width: min(460px, 100%); max-height: 100%; display: flex; flex-direction: column; overflow: hidden;
+               box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+  .sel-topo { padding: 18px 16px 10px; }
+  .sel-topo h3 { margin: 0; font-size: 19px; }
+  .sel-topo .status { font-size: 13px; color: var(--sub); margin-top: 4px; }
+  #sel-busca { width: 100%; margin-top: 10px; padding: 10px 12px; font-size: 16px; border-radius: 10px;
+               border: 1px solid var(--linha); background: var(--bg); color: var(--txt); }
+  #sel-lista { list-style: none; margin: 0; padding: 0; overflow-y: auto; border-top: 1px solid var(--linha); }
+  #sel-lista li { padding: 13px 16px; cursor: pointer; display: flex; gap: 10px; align-items: baseline; }
+  #sel-lista li:hover, #sel-lista li:active { background: var(--bg); }
+  #sel-lista .nome { flex: 1; font-weight: 600; }
+  #sel-lista .km { font-size: 13px; color: var(--sub); }
+  #sel-lista li.atual .nome::after { content: " ✓"; color: var(--ok); }
+  .sel-rodape { padding: 10px 16px 14px; border-top: 1px solid var(--linha); display: flex; justify-content: flex-end; }
+  #titulo { cursor: pointer; }
+  #titulo .seta { font-size: 14px; color: var(--sub); }
   .toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%);
            background: var(--ok); color: #fff; padding: 10px 16px; border-radius: 10px; font-weight: 600;
            box-shadow: 0 4px 14px rgba(0,0,0,.25); display: none; z-index: 20; max-width: 90vw; text-align: center; }
@@ -93,7 +115,7 @@
 <body>
 <header>
   <div class="topo">
-    <h1 id="titulo">Alertas · Itu</h1>
+    <h1 id="titulo" title="Trocar cidade">Alertas <span class="seta">▾</span></h1>
     <button class="btn sec" id="atualizar" title="Atualizar">🔄 Atualizar</button>
   </div>
   <input id="busca" type="search" placeholder="Filtrar por rua ou bairro" autocomplete="off">
@@ -143,6 +165,17 @@
     <div class="aviso">Aparece na lista na hora. Trânsito, polícia e acidente somem em 3 h; buraco, alagamento e interdição em 48 h.</div>
   </form>
 </dialog>
+<div id="seletor" role="dialog" aria-modal="true" aria-labelledby="sel-titulo">
+  <div class="sel-caixa">
+    <div class="sel-topo">
+      <h3 id="sel-titulo">Escolha a cidade</h3>
+      <div class="status" id="sel-status">Pegando sua localização…</div>
+      <input id="sel-busca" type="search" placeholder="Ou digite o nome de uma cidade" autocomplete="off">
+    </div>
+    <ul id="sel-lista"></ul>
+    <div class="sel-rodape" id="sel-rodape"><button class="btn sec" id="sel-fechar" type="button">Fechar</button></div>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -158,9 +191,11 @@ const FORM = {
   lon: "entry.1728870845",
   cidade: "entry.1789453937"
 };
-// App da Web do Google: devolve os reports ativos e os avisos do Waze
+// App da Web do Google: devolve os reports ativos e os avisos do Waze de cada cidade
 const API = "https://script.google.com/macros/s/AKfycbychFDiLapsFMaRxLSN-Tc-G3GNGjFVUDjHMpjD3fNfn1NLB_p-R3op3WUCsGnCb5Br_g/exec";
-const CIDADE_INICIAL = { nome: "Itu", uf: "SP", lat: -23.2544, lon: -47.2927 };
+const QTD_PROXIMAS = 20;
+const ESPERA_COLETA_MS = 4000;      // de quanto em quanto tempo confere se a coleta pedida terminou
+const LIMITE_COLETA_MS = 5 * 60000; // desiste de esperar depois disso
 
 const ICONES = {
   "Trânsito": "🚗", "Acidentes": "💥", "Acidente": "💥", "Buraco na via": "🕳️", "Alagamento": "🌊",
@@ -172,6 +207,8 @@ const abertas = new Set(["waze|Trânsito", "waze|Polícia", "usuarios|Trânsito"
 
 let cidade = null;         // {nome, uf, lat, lon}
 let waze = null, usuarios = null, wazeInfo = null;
+let coletando = false, esperaColeta = null;
+let cidades = null, proximas = null, posicao = null;
 
 // ---------- Utilidades ----------
 const $ = id => document.getElementById(id);
@@ -179,7 +216,7 @@ function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
 function norm(s) {
-  return String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  return String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
 function tempo(min) {
   if (min == null) return "";
@@ -205,19 +242,100 @@ function agrupar(itens, gerado) {
   return { total: itens.length, categorias: nomes.map(n => ({ nome: n, itens: grupos[n] })) };
 }
 
-// ---------- Cidade fixa: Itu ----------
-function iniciarCidade() {
-  cidade = { ...CIDADE_INICIAL };
+// ---------- Escolha da cidade (por cima de tudo, fundo embaçado) ----------
+function distKm(a, b, c, d) {
+  const r = Math.PI / 180, x = (d - b) * r * Math.cos((a + c) / 2 * r), y = (c - a) * r;
+  return Math.sqrt(x * x + y * y) * 6371;
+}
+const porNome = (a, b) => a.nome.localeCompare(b.nome, "pt-BR");
+
+async function carregarCidades() {
+  if (cidades) return cidades;
+  const txt = await (await fetch("cidades.txt")).text();
+  cidades = txt.trim().split("\n").map(l => {
+    const [nome, uf, lat, lon] = l.split("|");
+    return { nome, uf, lat: +lat, lon: +lon };
+  });
+  return cidades;
+}
+
+function abrirSeletor() {
+  $("seletor").classList.add("aberto");
+  $("sel-rodape").style.display = cidade ? "flex" : "none";
+  $("sel-busca").value = "";
+  listarCidades();
+  if (!proximas) localizar();
+}
+function fecharSeletor() { $("seletor").classList.remove("aberto"); }
+$("titulo").addEventListener("click", abrirSeletor);
+$("sel-fechar").addEventListener("click", fecharSeletor);
+
+function localizar() {
+  const st = $("sel-status");
+  if (!navigator.geolocation) { st.textContent = "Localização indisponível. Digite o nome da cidade."; return; }
+  st.textContent = "Pegando sua localização…";
+  navigator.geolocation.getCurrentPosition(async pos => {
+    posicao = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+    try {
+      const lista = await carregarCidades();
+      proximas = lista.map(c => ({ ...c, km: distKm(posicao.lat, posicao.lon, c.lat, c.lon) }))
+                      .sort((a, b) => a.km - b.km).slice(0, QTD_PROXIMAS).sort(porNome);
+      st.textContent = `As ${proximas.length} cidades mais próximas de você`;
+    } catch (e) {
+      st.textContent = "Não consegui carregar a lista de cidades. Tente de novo.";
+    }
+    listarCidades();
+  }, () => {
+    st.textContent = "Sem acesso à localização. Digite o nome da cidade.";
+    carregarCidades().catch(() => {});
+    listarCidades();
+  }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 10 * 60000 });
+}
+
+function listarCidades() {
+  const q = norm($("sel-busca").value.trim());
+  let lista = [];
+  if (q.length >= 2 && cidades) {
+    const comKm = c => posicao ? { ...c, km: distKm(posicao.lat, posicao.lon, c.lat, c.lon) } : c;
+    const ordem = (a, b) => (norm(b.nome) === q) - (norm(a.nome) === q) ||
+                            (posicao ? a.km - b.km : a.nome.length - b.nome.length);
+    lista = cidades.filter(c => norm(c.nome).startsWith(q)).map(comKm).sort(ordem)
+      .concat(cidades.filter(c => !norm(c.nome).startsWith(q) && norm(c.nome).includes(q)).map(comKm).sort(ordem))
+      .slice(0, 30);
+  } else if (proximas) {
+    lista = proximas;
+  }
+  $("sel-lista").innerHTML = lista.map((c, i) =>
+    `<li data-i="${i}" class="${cidade && c.nome === cidade.nome && c.uf === cidade.uf ? "atual" : ""}">
+       <span class="nome">${esc(c.nome)} - ${esc(c.uf)}</span>
+       ${c.km != null ? `<span class="km">${c.km < 1 ? "aqui" : Math.round(c.km) + " km"}</span>` : ""}</li>`).join("");
+  $("sel-lista").querySelectorAll("li").forEach(li =>
+    li.addEventListener("click", () => escolherCidade(lista[+li.dataset.i])));
+}
+$("sel-busca").addEventListener("input", async () => {
+  if (!cidades) { try { await carregarCidades(); } catch (e) {} }
+  listarCidades();
+});
+
+function escolherCidade(c) {
+  fecharSeletor();
+  const mesma = cidade && c.nome === cidade.nome && c.uf === cidade.uf;
+  if (mesma) return;
+  cidade = { nome: c.nome, uf: c.uf, lat: c.lat, lon: c.lon };
+  document.title = `Alertas · ${cidade.nome}`;
+  $("titulo").innerHTML = `${esc(cidade.nome)} <span class="seta">▾</span>`;
   waze = usuarios = wazeInfo = null;
+  clearTimeout(esperaColeta); coletando = false;
   render();
   atualizarTudo();
 }
 
 async function atualizarTudo() {
+  if (!cidade) { abrirSeletor(); return; }
   const btn = $("atualizar");
   btn.disabled = true; btn.textContent = "⏳ Atualizando…";
-  await Promise.all([carregarUsuarios(), carregarWaze()]);
-  btn.disabled = false; btn.textContent = "🔄 Atualizar";
+  await Promise.all([carregarUsuarios(), carregarWaze(true)]);
+  if (!coletando) { btn.disabled = false; btn.textContent = "🔄 Atualizar"; }
 }
 $("atualizar").addEventListener("click", atualizarTudo);
 
@@ -235,33 +353,57 @@ async function carregarUsuarios() {
   render();
 }
 
-async function carregarWaze() {
+// pedirColeta=true: pede ao Apify uma coleta nova da cidade; depois só confere até ela terminar
+async function carregarWaze(pedirColeta) {
   const alvo = cidade;
+  clearTimeout(esperaColeta);
+  const q = new URLSearchParams({ acao: "waze", cidade: chaveCidade(alvo), t: Date.now() });
+  if (pedirColeta) { q.set("coletar", "1"); q.set("lat", alvo.lat); q.set("lon", alvo.lon); }
   try {
-    const r = await fetch(`${API}?acao=waze&t=${Date.now()}`);
+    const r = await fetch(`${API}?${q}`);
     const d = await r.json();
     if (alvo !== cidade) return;
     wazeInfo = d;
     waze = agrupar(d.itens || [], d.gerado_em);
+    if (pedirColeta) wazeInfo.inicioEspera = Date.now();
+    else if (wazeInfo && esperaInicio) wazeInfo.inicioEspera = esperaInicio;
   } catch (e) {
-    if (alvo === cidade && !waze) wazeInfo = { erro: "Sem conexão com o servidor." };
+    if (alvo === cidade) wazeInfo = { ...(wazeInfo || {}), status: "falhou", erro: "Sem conexão com o servidor." };
+  }
+  if (alvo !== cidade) return;
+  const esperando = wazeInfo?.status === "coletando" &&
+                    Date.now() - (wazeInfo.inicioEspera || Date.now()) < LIMITE_COLETA_MS;
+  coletando = esperando;
+  if (esperando) {
+    esperaInicio = wazeInfo.inicioEspera;
+    esperaColeta = setTimeout(() => carregarWaze(false), ESPERA_COLETA_MS);
+  } else {
+    esperaInicio = null;
+    if (wazeInfo?.status === "coletando") wazeInfo = { ...wazeInfo, status: "falhou", erro: "A coleta está demorando. Toque em Atualizar daqui a pouco." };
+    if (wazeInfo?.nova) toast("Avisos do Waze atualizados");
+    const btn = $("atualizar");
+    btn.disabled = false; btn.textContent = "🔄 Atualizar";
   }
   render();
 }
+let esperaInicio = null;
 
 // ---------- Tela ----------
 function statusWaze() {
   const el = $("status-waze");
   el.className = "status";
-  if (!wazeInfo) { el.textContent = "carregando…"; return; }
-  if (wazeInfo.erro || wazeInfo.aviso === "sem_token") { el.textContent = "indisponível no momento"; return; }
-  if (!wazeInfo.coletado_em) { el.textContent = "sem dados ainda"; return; }
+  if (!cidade) { el.textContent = ""; return; }
+  if (!wazeInfo) { el.textContent = "pedindo coleta…"; return; }
+  if (wazeInfo.aviso === "sem_token") { el.textContent = "indisponível no momento"; return; }
+  if (coletando) { el.textContent = "⏳ coletando avisos novos do Waze…"; return; }
+  if (!wazeInfo.coletado_em) { el.textContent = wazeInfo.erro ? "não consegui coletar agora" : "sem dados ainda"; return; }
   const quando = new Date(wazeInfo.coletado_em);
   const min = Math.round((Date.now() - quando) / 60000);
   const hora = quando.toLocaleString("pt-BR", { hour: "2-digit", minute: "2-digit",
     day: min > 720 ? "2-digit" : undefined, month: min > 720 ? "2-digit" : undefined });
   const n = waze?.total ?? 0;
-  el.textContent = `${n} ${n === 1 ? "aviso" : "avisos"} · atualizado às ${hora}`;
+  el.textContent = `${n} ${n === 1 ? "aviso" : "avisos"} · coletado às ${hora}` + (wazeInfo.erro ? " · coleta nova falhou" : "");
+  if (wazeInfo.erro) el.className = "status velho";
 }
 
 function statusUsuarios() {
@@ -307,9 +449,13 @@ function renderLista(chave, grupo, vazio) {
 function render() {
   statusWaze();
   statusUsuarios();
-  if (!cidade) return;
-  if (!wazeInfo) $("lista-waze").innerHTML = '<div class="carregando">Buscando avisos do Waze…</div>';
-  else if ((wazeInfo.erro || wazeInfo.aviso === "sem_token") && !waze?.total) $("lista-waze").innerHTML = '<div class="erro">Não consegui carregar os avisos do Waze agora. Toque em 🔄 Atualizar em instantes.</div>';
+  if (!cidade) {
+    const msg = '<div class="vazio">Escolha uma cidade para ver os avisos.</div>';
+    $("lista-waze").innerHTML = msg; $("lista-usuarios").innerHTML = msg;
+    return;
+  }
+  if (!wazeInfo || (coletando && !waze?.total)) $("lista-waze").innerHTML = '<div class="carregando">Coletando avisos do Waze… leva 1 a 2 minutos</div>';
+  else if ((wazeInfo.erro || wazeInfo.aviso === "sem_token") && !waze?.total) $("lista-waze").innerHTML = `<div class="erro">${esc(wazeInfo.erro || "Não consegui carregar os avisos do Waze agora.")}</div>`;
   else renderLista("waze", waze, wazeInfo.coletado_em ? "Nenhum aviso de trânsito ou polícia na última coleta. 🎉"
                                                      : "Ainda não há avisos do Waze.");
   if (!usuarios) $("lista-usuarios").innerHTML = '<div class="carregando">Carregando reports…</div>';
@@ -324,7 +470,7 @@ const listaSug = $("sugestoes");
 let escolhido = null, timerSug = null, ultimaBusca = "";
 
 $("abrir-report").addEventListener("click", () => {
-  if (!cidade) return;
+  if (!cidade) { abrirSeletor(); return; }
   $("form-report").reset();
   escolhido = null; listaSug.style.display = "none";
   dlg.showModal();
@@ -359,7 +505,7 @@ $("form-report").addEventListener("submit", async ev => {
   }
 });
 
-// Sugestões de endereço enquanto digita (Itu e arredores)
+// Sugestões de endereço enquanto digita (só na cidade escolhida)
 campoEnd.addEventListener("input", () => {
   if (escolhido && !campoEnd.value.startsWith(escolhido.rua)) escolhido = null;
   clearTimeout(timerSug);
@@ -387,6 +533,7 @@ async function buscarSugestoes(q) {
       vistos.add(chave);
       itens.push({ rua, bairro, cidade: p.city || "", lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] });
     }
+    // primeiro as ruas da própria cidade
     itens.sort((a, b) => (norm(b.cidade) === norm(c.nome)) - (norm(a.cidade) === norm(c.nome)));
     const mostrar = itens.slice(0, 6);
     listaSug.innerHTML = mostrar.map((it, i) =>
@@ -407,15 +554,10 @@ async function buscarSugestoes(q) {
 }
 
 // ---------- Início ----------
+// Ao abrir: não coleta nada, só mostra a escolha da cidade.
 $("busca").addEventListener("input", render);
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && cidade) atualizarTudo();
-});
-setInterval(() => cidade && carregarUsuarios(), 60 * 1000);
-setInterval(() => cidade && carregarWaze(), 5 * 60 * 1000);
-setInterval(render, 60 * 1000);
-
-iniciarCidade();
+render();
+abrirSeletor();
 </script>
 </body>
 </html>
